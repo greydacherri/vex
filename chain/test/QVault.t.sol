@@ -371,6 +371,49 @@ contract QVaultTest is Test {
         vault.execute(TRANSFER_ETH, p, again);
     }
 
+    function _keyId(SparseWotsTree t) internal view returns (bytes32) {
+        return keccak256(abi.encode(t.pubSeed(), t.root()));
+    }
+
+    function test_rotateToSameKeyReverts() public {
+        assertTrue(vault.usedKey(_keyId(tree)));
+        bytes memory rp = abi.encode(tree.pubSeed(), tree.root());
+        bytes memory rsig = _sign(tree, vault, 3, ROTATE_KEY, rp);
+        vm.expectRevert(QVault.KeyAlreadyUsed.selector);
+        vault.execute(ROTATE_KEY, rp, rsig);
+        // Rejected rotation consumed nothing.
+        assertEq(vault.nonce(), 0);
+        assertEq(vault.epoch(), 0);
+        assertFalse(vault.isLeafUsed(3));
+        assertEq(vault.root(), tree.root());
+    }
+
+    function test_rotateBackToEarlierKeyReverts() public {
+        // A -> B succeeds.
+        uint32[] memory leaves = new uint32[](1);
+        SparseWotsTree b = new SparseWotsTree(SEED2, leaves);
+        _exec(tree, vault, 3, ROTATE_KEY, abi.encode(b.pubSeed(), b.root()));
+        assertTrue(vault.usedKey(_keyId(tree)));
+        assertTrue(vault.usedKey(_keyId(b)));
+        assertEq(vault.epoch(), 1);
+
+        // B -> A is refused: it would re-activate A's already-revealed leaves (leaf 3 signed above).
+        bytes memory rp = abi.encode(tree.pubSeed(), tree.root());
+        bytes memory rsig = _sign(b, vault, 0, ROTATE_KEY, rp);
+        vm.expectRevert(QVault.KeyAlreadyUsed.selector);
+        vault.execute(ROTATE_KEY, rp, rsig);
+        assertEq(vault.nonce(), 1);
+        assertEq(vault.epoch(), 1);
+        assertFalse(vault.isLeafUsed(0));
+        assertEq(vault.root(), b.root());
+
+        // Rotating to the current key B is refused as well.
+        bytes memory same = abi.encode(b.pubSeed(), b.root());
+        bytes memory ssig = _sign(b, vault, 0, ROTATE_KEY, same);
+        vm.expectRevert(QVault.KeyAlreadyUsed.selector);
+        vault.execute(ROTATE_KEY, same, ssig);
+    }
+
     // ---------------------------------------------------------------- migration
 
     function test_migrateMovesEverything() public {

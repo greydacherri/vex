@@ -16,6 +16,12 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///   3 Migrate(address newVault, address[] tokens)
 /// The last leaf (1023) may only be used for RotateKey so a key can never be exhausted without a
 /// successor. Anyone may submit a signed action (relayers welcome): the signature binds every field.
+///
+/// Key reuse: a WOTS leaf must never sign two different digests. Within this vault, every key
+/// (pubSeed, root) ever installed is recorded in `usedKey` and RotateKey to any of them reverts
+/// with KeyAlreadyUsed, so an epoch change can never re-activate leaves that already signed.
+/// The vault CANNOT detect a key that is reused across two different vaults (or chains): clients
+/// must derive a fresh seed for every vault and every rotation and never install one key twice.
 contract QVault {
     uint8 internal constant TRANSFER_ETH = 0;
     uint8 internal constant TRANSFER_ERC20 = 1;
@@ -40,6 +46,8 @@ contract QVault {
     uint256 public epoch;
     /// @notice Used-leaf bitmap. Word key = epoch * 4 + leaf / 256, bit = leaf % 256.
     mapping(uint256 => uint256) public usedBitmap;
+    /// @notice Every key ever installed in this vault, by keccak256(abi.encode(pubSeed, root)).
+    mapping(bytes32 => bool) public usedKey;
 
     event Executed(uint256 indexed nonce, uint8 kind, uint256 leaf);
     event KeyRotated(bytes32 pubSeed, bytes32 root);
@@ -50,11 +58,13 @@ contract QVault {
     error LastLeafOnlyRotates();
     error UnknownKind(uint8 kind);
     error TransferFailed();
+    error KeyAlreadyUsed();
 
     constructor(IPQVerifier verifier_, bytes32 pubSeed_, bytes32 root_) {
         verifier = verifier_;
         pubSeed = pubSeed_;
         root = root_;
+        usedKey[keccak256(abi.encode(pubSeed_, root_))] = true;
     }
 
     receive() external payable {}
@@ -101,6 +111,9 @@ contract QVault {
             _sendERC20(token, to, amount);
         } else if (kind == ROTATE_KEY) {
             (bytes32 newPubSeed, bytes32 newRoot) = abi.decode(params, (bytes32, bytes32));
+            bytes32 keyId = keccak256(abi.encode(newPubSeed, newRoot));
+            if (usedKey[keyId]) revert KeyAlreadyUsed(); // reverts the whole call: leaf and nonce untouched
+            usedKey[keyId] = true;
             pubSeed = newPubSeed;
             root = newRoot;
             epoch += 1; // fresh, empty bitmap words
