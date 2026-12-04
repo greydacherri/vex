@@ -1,0 +1,8 @@
+# keep personal and working files out of the public repo
+*.jpg
+*.jpeg
+*.png
+*.webp
+.playwright-mcp/
+.DS_Store
+Thumbs.db
