@@ -8,3 +8,7 @@
 Thumbs.db
 .worktrees/
 .superpowers/
+chain/out/
+chain/cache/
+chain/broadcast/
+chain/lib/
