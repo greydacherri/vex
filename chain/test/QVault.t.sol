@@ -481,4 +481,48 @@ contract QVaultTest is Test {
         assertEq(r.reentryError(), abi.encodeWithSelector(QVault.LeafUsed.selector, uint256(0)));
         assertEq(address(vault).balance, 9 ether);
     }
+
+    // ---------------------------------------------------------------- JS interop vectors
+    function _vecEntry(string memory obj, uint8 kind, bytes memory params, bytes memory sig)
+        internal
+        returns (string memory)
+    {
+        vm.serializeUint(obj, "kind", kind);
+        vm.serializeBytes(obj, "params", params);
+        vm.serializeBytes32(obj, "digest", vault.digest(kind, params));
+        return vm.serializeBytes(obj, "calldata", abi.encodeCall(QVault.execute, (kind, params, sig)));
+    }
+
+    /// @notice Writes digest/calldata vectors consumed by chain/app/test/abi.test.mjs.
+    function test_exportDigestVector() public {
+        bytes32[67] memory chains;
+        for (uint256 i = 0; i < 67; i++) chains[i] = bytes32(i + 1);
+        bytes32[10] memory path;
+        for (uint256 j = 0; j < 10; j++) path[j] = bytes32(100 + j);
+        bytes memory sig = abi.encode(uint32(5), chains, path);
+        assertEq(sig.length, 2496);
+
+        address[] memory tokens = new address[](2);
+        tokens[0] = address(0x1111111111111111111111111111111111111111);
+        tokens[1] = address(0x2222222222222222222222222222222222222222);
+
+        string memory k0 = _vecEntry("k0", 0, abi.encode(alice, uint256(1 ether)), sig);
+        string memory k1 = _vecEntry(
+            "k1", 1, abi.encode(address(0x3333333333333333333333333333333333333333), alice, uint256(12345)), sig
+        );
+        string memory k2 = _vecEntry("k2", 2, abi.encode(keccak256("new pubSeed"), keccak256("new root")), sig);
+        string memory k3 =
+            _vecEntry("k3", 3, abi.encode(address(0x4444444444444444444444444444444444444444), tokens), sig);
+
+        string memory root = "digestVector";
+        vm.serializeUint(root, "chainId", block.chainid);
+        vm.serializeAddress(root, "vault", address(vault));
+        vm.serializeUint(root, "nonce", vault.nonce());
+        vm.serializeBytes(root, "sig", sig);
+        vm.serializeString(root, "kind0", k0);
+        vm.serializeString(root, "kind1", k1);
+        vm.serializeString(root, "kind2", k2);
+        string memory out = vm.serializeString(root, "kind3", k3);
+        vm.writeJson(out, "./test/vectors/digest.json");
+    }
 }
