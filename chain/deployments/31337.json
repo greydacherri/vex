@@ -1,0 +1,8 @@
+{
+  "chainId": 31337,
+  "commit": "1a07249",
+  "factory": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+  "factoryCodeHash": "0xd561038b37ed814e9885b659d6d251a6ff9a850e69db31b872e3bc98279e618a",
+  "verifier": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+  "verifierCodeHash": "0x8d496beb8ac81a2daa3dc4e79a61a84f32019fcfee5bc64f76e150f2c65af250"
+}

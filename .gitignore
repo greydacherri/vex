@@ -12,3 +12,4 @@ chain/out/
 chain/cache/
 chain/broadcast/
 chain/lib/
+chain/.env
