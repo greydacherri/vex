@@ -27,20 +27,20 @@ Not deployed yet. Addresses and code hashes will appear here from `chain/deploym
 
 | Contract | Address | Code hash (keccak256 of runtime code) |
 |---|---|---|
-| QVaultFactory | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` | `0xd561038b37ed814e9885b659d6d251a6ff9a850e69db31b872e3bc98279e618a` |
+| QVaultFactory | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` | `0xd7cec6e60748d5bc46121b021aa28c452647eea4ddf02ee4731bd00fefd9d161` |
 | WotsMerkleVerifier | `0x5FbDB2315678afecb367f032d93F642f64180aa3` | `0x8d496beb8ac81a2daa3dc4e79a61a84f32019fcfee5bc64f76e150f2c65af250` |
 
-Built from commit `1a07249`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
+Built from commit `ff3d4ad`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
 
 #### Gas
 
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
-| Factory `create` (new vault) | 1,055,279 | 1,077,367 |
-| `execute` TransferETH | 267,862 | 329,446 |
-| `execute` TransferERC20 | 273,681 | 335,585 |
-| `execute` RotateKey | 294,885 | 357,165 |
-| `execute` Migrate (ETH + 1 token) | 288,718 | 350,918 |
+| Factory `create` (new vault) | 1,055,344 | 1,077,432 |
+| `execute` TransferETH | 278,677 | 340,201 |
+| `execute` TransferERC20 | 269,319 | 331,211 |
+| `execute` RotateKey | 296,988 | 359,196 |
+| `execute` Migrate (ETH + 1 token) | 282,229 | 344,465 |
 | Verifier `verify` alone (median, `chain/gas/verifier.txt`) | 107,546 | n/a |
 
 Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/gas/actions/*.txt`), so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). **Execution gas** is a `gasleft()` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an `execute` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
@@ -48,7 +48,7 @@ Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/g
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|
 | QVault | 1,109,783 | 4,917 |
-| QVaultFactory | 1,332,746 | 6,117 |
+| QVaultFactory | 1,336,425 | 6,134 |
 | WotsMerkleVerifier | 320,345 | 1,266 |
 
 Real testnet costs can differ (for example L2 data fees).

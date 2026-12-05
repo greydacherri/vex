@@ -17,37 +17,37 @@ export const PROOF = {
       "name": "Local reference deployment (anvil, deterministic)",
       "deployed": true,
       "factory": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
-      "factoryCodeHash": "0xd561038b37ed814e9885b659d6d251a6ff9a850e69db31b872e3bc98279e618a",
+      "factoryCodeHash": "0xd7cec6e60748d5bc46121b021aa28c452647eea4ddf02ee4731bd00fefd9d161",
       "verifier": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
       "verifierCodeHash": "0x8d496beb8ac81a2daa3dc4e79a61a84f32019fcfee5bc64f76e150f2c65af250",
-      "commit": "1a07249"
+      "commit": "ff3d4ad"
     }
   ],
   "gas": [
     {
       "label": "Factory create (new vault)",
-      "exec": "1055279",
-      "tx": "1077367"
+      "exec": "1055344",
+      "tx": "1077432"
     },
     {
       "label": "execute TransferETH",
-      "exec": "267862",
-      "tx": "329446"
+      "exec": "278677",
+      "tx": "340201"
     },
     {
       "label": "execute TransferERC20",
-      "exec": "273681",
-      "tx": "335585"
+      "exec": "269319",
+      "tx": "331211"
     },
     {
       "label": "execute RotateKey",
-      "exec": "294885",
-      "tx": "357165"
+      "exec": "296988",
+      "tx": "359196"
     },
     {
       "label": "execute Migrate (ETH + 1 token)",
-      "exec": "288718",
-      "tx": "350918"
+      "exec": "282229",
+      "tx": "344465"
     }
   ],
   "verifierVerifyMedian": "107546",
@@ -57,8 +57,8 @@ export const PROOF = {
       "size": "4917"
     },
     "QVaultFactory": {
-      "cost": "1332746",
-      "size": "6117"
+      "cost": "1336425",
+      "size": "6134"
     },
     "WotsMerkleVerifier": {
       "cost": "320345",
