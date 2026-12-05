@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {MlDsa65Verifier} from "../src/verifiers/MlDsa65Verifier.sol";
 import {MLDSAKeyFactory} from "../src/vendor/mldsa/MLDSAKeyFactory.sol";
 import {ML_DSA_65} from "../src/vendor/mldsa/IMLDSAVerifier.sol";
+import {GasMeter, TxGas} from "./utils/TxGas.sol";
 
 /// @notice MlDsa65Verifier: the vendored ML-DSA-65 verifier (registered-key path) behind register / isRegistered / verify.
 ///
@@ -22,20 +23,9 @@ import {ML_DSA_65} from "../src/vendor/mldsa/IMLDSAVerifier.sol";
 /// execution gas alone, calls are made through GasMeter (a nested call, not a transaction): "exec" is the gas the
 /// nested call used (it includes the CALL itself, so it over-states slightly), and "tx" = 21,000 + the larger of
 /// (calldata gas + exec) and the EIP-7623 calldata floor; calldata gas is 4 per zero byte and 16 per non-zero byte.
-/// The cap tests give the nested call exactly (cap - 21,000 - calldata gas).
-contract GasMeter {
-    function run(address target, bytes calldata cd, uint256 gasLimit)
-        external
-        returns (bool ok, bytes memory ret, uint256 used)
-    {
-        used = gasleft();
-        (ok, ret) = target.call{gas: gasLimit}(cd);
-        used -= gasleft();
-    }
-}
-
-contract MlDsa65VerifierTest is Test {
-    uint256 constant TX_GAS_CAP = 16_777_216; // EIP-7825
+/// The cap tests give the nested call exactly (cap - 21,000 - calldata gas). GasMeter, _calldataGas and _txGas live in
+/// test/utils/TxGas.sol (shared with QVaultV2.t.sol).
+contract MlDsa65VerifierTest is Test, TxGas {
     uint256 constant PK_BYTES = 1952;
     uint256 constant SIG_BYTES = 3309;
 
@@ -60,12 +50,6 @@ contract MlDsa65VerifierTest is Test {
         dPassed = vm.parseJsonBoolArray(j, ".passed");
         dReason = vm.parseJsonStringArray(j, ".reason");
         assertTrue(dPassed[BASE], "base case must be a valid signature");
-    }
-
-    function _calldataGas(bytes memory data) internal pure returns (uint256 g) {
-        for (uint256 i = 0; i < data.length; i++) {
-            g += data[i] == 0 ? 4 : 16;
-        }
     }
 
     function _flip(bytes memory b, uint256 bit) internal pure returns (bytes memory c) {
@@ -211,14 +195,6 @@ contract MlDsa65VerifierTest is Test {
 
     function _meter(bytes memory cd, uint256 gasLimit) internal returns (bool ok, bytes memory ret, uint256 used) {
         return meter.run(address(v), cd, gasLimit);
-    }
-
-    /// @dev Gas of a transaction sending `cd` whose execution uses `execGas`: 21,000 + max(calldata gas + execGas,
-    /// EIP-7623 floor of 10 per token), tokens = zero bytes + 4 per non-zero byte (calldata gas = 4 per token).
-    function _txGas(uint256 execGas, bytes memory cd) internal pure returns (uint256) {
-        uint256 std = _calldataGas(cd);
-        uint256 floor = (std / 4) * 10;
-        return 21000 + (std + execGas > floor ? std + execGas : floor);
     }
 
     /// @dev register(pk) as a capped transaction would run it: the nested call gets exactly (cap - 21,000 - calldata
