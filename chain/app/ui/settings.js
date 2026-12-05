@@ -5,6 +5,7 @@ import { keygen, keyHash } from '../lib/mldsa.js';
 import { keyId } from '../lib/vault.js';
 import { KIND_V2 } from '../lib/abi.js';
 import { parseGuardianSet, guardiansEnabled, shortHash, sourceLabel } from '../lib/v2view.js';
+import { ROLES_KEPT } from '../lib/roles-view.js';
 import { state, emit, h, cs, errText, stepBox, progressBar, deriveInWorker, waitClick } from './core.js';
 import { renderRoleSettings } from './roles-settings.js';
 import {
@@ -86,16 +87,17 @@ async function rotateMain(parent, ctx) {
   const sealed = await sealStep(parent, kit, { title: 'Seal the new main kit', label: 'New main kit password' });
   await saveMainKit(parent, kit, sealed.text, hash, {
     title: 'Download the NEW main kit first', tag: '-new',
-    lead: 'Nothing is sent until this new kit is saved. After the rotation confirms, only this kit can spend.',
+    lead: `Nothing is sent until this new kit is saved. After the rotation confirms, only this kit can act as the main key. ${ROLES_KEPT}`,
   });
   await registerStep(parent, kp.pk, hash);
   const receipt = await runActionV2(parent, {
     kind: KIND_V2.RotateMain, fields: { newMainKeyHash: hash },
-    rows: [['Action', 'Rotate to a new main key'], ['New main key', hash], ['Then', 'Your current main kit stops working'], ['Also', CLEARS_PENDING]],
+    rows: [['Action', 'Rotate to a new main key'], ['New main key', hash], ['Then', 'Your current main kit stops working'], ['Also', CLEARS_PENDING],
+      ['Roles', 'The daily key, agents, sentinel and freeze stay as they are']],
   });
   if (!receipt) return;
   if (state.session === s) { state.session = v2Session(kit, sealed.password, sealed.text); emit(); }
-  parent.append(h('div', { class: 'note ok', text: 'Main key rotated. The previous main kit is retired. Keep the new kit.' }));
+  parent.append(h('div', { class: 'note ok', text: `Main key rotated. The previous main kit is retired. Keep the new kit. ${ROLES_KEPT}` }));
   await ctx.refreshVault();
 }
 

@@ -14,7 +14,7 @@ export const FREEZE_EFFECT = 'Freezing stops every outgoing transfer from the va
 
 export function renderSentinel(root, ctx) {
   root.append(h('h2', { text: 'Sentinel' }), h('div', { class: 'note warn', text: `Vex V2 is ${LABEL}.` }),
-    h('p', { class: 'lead', text: 'For the sentinel of a V2 vault: an ordinary wallet that can freeze the vault in an emergency (for example when you suspect a key was stolen). It cannot move funds.' }),
+    h('p', { class: 'lead', text: 'For the sentinel of a V2 vault: an ordinary wallet that can freeze the vault in an emergency (for example when you suspect a daily-key or agent wallet was stolen). It cannot move funds. Freezing does not help against a stolen main key: the main key can sign Unfreeze.' }),
     h('div', { class: 'note warn', text: ROLE_PLAIN.sentinel }));
   if (!v2Ready()) { root.append(h('div', { class: 'note warn', text: `V2 vaults are not deployed yet on ${chain().name}.` })); return; }
 

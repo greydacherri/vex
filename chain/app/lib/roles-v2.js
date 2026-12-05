@@ -132,6 +132,18 @@ async function roleGet(url, vault, data, block) {
   return r;
 }
 
+/**
+ * Which roles of `vault` are set at `block`, without limits or spent amounts: { dailyKey, agents (a count), sentinel }
+ * (a disabled daily key / sentinel is null). For the vault bar: a main-key change (finalizeRecovery or RotateMain)
+ * leaves every role, and `frozen`, as it was.
+ */
+export async function readRoleSummary(url, vault, block = 'latest') {
+  const [keyH, agentsH, sentinelH] = await Promise.all(['dailyKey()', 'agents()', 'sentinel()'].map((s) => roleGet(url, vault, sel(s), block)));
+  const key = lc(addrAt(keyH, 0));
+  const sentinel = lc(addrAt(sentinelH, 0));
+  return { dailyKey: isZero(key) ? null : key, agents: addrArray(agentsH).length, sentinel: isZero(sentinel) ? null : sentinel };
+}
+
 /** VexV2.frozen() at `block`. */
 export async function readFrozen(url, vault, block = 'latest') {
   return toBig(await roleGet(url, vault, sel('frozen()'), block)) !== 0n;

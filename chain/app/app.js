@@ -21,6 +21,7 @@ import { renderRecovery } from './ui/recovery.js';
 import { renderGuardian } from './ui/guardian.js';
 import { renderMigrateV2 } from './ui/migrate-v2.js';
 import { shortHash, sourceLabel, guardiansEnabled, mainKeyReplaced } from './lib/v2view.js';
+import { rolesActiveText } from './lib/roles-view.js';
 
 const SCREENS = {
   create: renderCreate, open: renderOpen, deposit: renderDeposit,
@@ -108,10 +109,17 @@ function renderVaultbarV2(bar, s) {
     kv('Recovery leaves used', i ? `${i.recHighestUsed + 1} / 1024` : '…'),
     kv('Nonce', i ? String(i.nonce) : '…'),
     kv('Frozen', i ? (i.frozen === null ? 'n/a' : i.frozen ? 'YES (sentinel)' : 'no') : '…'),
+    kv('Roles', i ? (i.roles == null ? 'n/a' : rolesActiveText(i.roles) || 'none') : '…'),
     h('div', { class: 'kv wide' }, h('span', { class: 'mono-l', text: LABEL })),
   );
   bar.classList.toggle('hot', !s.retired);
   if (s.retired) bar.append(h('div', { class: 'kv wide' }, h('div', { class: 'note bad', text: s.retired })));
+  const active = i && rolesActiveText(i.roles);
+  if (active) {
+    bar.append(h('div', { class: 'kv wide' }, h('div', { class: 'note warn' },
+      `Roles active: ${active}. They are ordinary wallets, and a new main key (recovery or rotation) does not change them: review them in `,
+      h('a', { href: '#settings', text: 'Settings' }), '.')));
+  }
   bar.append(barButtons());
 }
 

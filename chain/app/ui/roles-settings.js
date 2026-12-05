@@ -42,7 +42,7 @@ export function renderRoleSettings(root, ctx) {
         });
     };
     const boxes = [];
-    if (snap.roles.frozen) boxes.push(unfreezeBox(start));
+    if (snap.roles.frozen) boxes.push(unfreezeBox(start, snap.roles.sentinel));
     boxes.push(dailyBox(snap, metas, start), agentsBox({ ...snap, metas }, start), sentinelBox(snap, start));
     panel.replaceChildren(...boxes);
   };
@@ -176,7 +176,7 @@ async function setSentinel(parent, addr, roles) {
     rows: [
       ['Action', off ? 'Disable the sentinel' : 'Set the sentinel'],
       ...(off ? [['Sentinel now', cs(roles.sentinel)]] : [['Sentinel wallet', cs(addr)]]),
-      ['Note', off ? 'Nobody can freeze the vault afterwards.' : 'An ordinary wallet: if stolen, it can freeze the vault (not move funds); the main key unfreezes.'],
+      ['Note', off ? 'Nobody can freeze the vault afterwards.' : 'An ordinary wallet: if stolen, it can freeze the vault (not move funds), and freeze it again after every Unfreeze until the main key replaces or disables it.'],
     ],
   });
   if (receipt) parent.append(h('div', { class: 'note ok', text: off ? 'Sentinel disabled.' : 'Sentinel set.' }));
@@ -185,18 +185,28 @@ async function setSentinel(parent, addr, roles) {
 
 // ----------------------------------------------------------------- unfreeze
 
-function unfreezeBox(start) {
+function unfreezeBox(start, sentinel) {
   const b = stepBox('FROZEN', 'The vault is frozen', `${FROZEN_TEXT} Until then every outgoing transfer is refused: main-key withdrawals and Migrate, the daily key and all agents.`);
   b.box.classList.add('hot');
-  b.body.append(h('div', { class: 'btns' }, button('Unfreeze', '', () => start((f) => unfreezeFlow(f)))));
+  b.body.append(h('p', { class: 'lead', text: sentinelSuspectText(sentinel) }));
+  b.body.append(h('div', { class: 'btns' }, button('Unfreeze', '', () => start((f) => unfreezeFlow(f, sentinel)))));
   return b.box;
 }
 
-async function unfreezeFlow(parent) {
+/** Names the sentinel and what to do first when it (not another role) is the suspect. */
+function sentinelSuspectText(sentinel) {
+  const who = sentinel ? `The sentinel is ${cs(sentinel)}.` : 'This vault has no sentinel now.';
+  return `${who} If it froze because a daily-key or agent wallet was stolen, revoke or replace that role first. `
+    + 'If the sentinel itself is suspect, replace or disable the sentinel (Change sentinel / Disable sentinel) before Unfreeze: '
+    + 'a stolen sentinel can freeze again after every Unfreeze.';
+}
+
+async function unfreezeFlow(parent, sentinel) {
   const receipt = await runActionV2(parent, {
     kind: KIND_V2.Unfreeze, fields: {},
     rows: [['Action', 'Unfreeze the vault'], ['Then', 'Withdrawals, Migrate, the daily key and agents work again'],
-      ['Before you do', 'If the sentinel froze because a key was stolen, revoke or replace that key first']],
+      ['Sentinel', sentinel ? cs(sentinel) : 'none'],
+      ['Before you do', 'Revoke or replace a stolen daily-key or agent wallet first; if the sentinel itself is suspect, replace or disable it first (it can freeze again)']],
   });
   if (receipt) parent.append(h('div', { class: 'note ok', text: 'Vault unfrozen.' }));
   return receipt;
@@ -212,7 +222,8 @@ export function renderUnfreeze(root, ctx) {
     s.info = await readV2Info(s.kit.vault);
     emit();
     if (!s.info.frozen) { root.append(h('div', { class: 'note ok', text: 'The vault is not frozen.' })); return; }
-    root.append(h('p', { class: 'lead', text: 'If the sentinel froze because a key was stolen, revoke or replace that key in Settings before unfreezing.' }));
-    if (await unfreezeFlow(root)) await ctx.refreshVault();
+    const { roles } = await loadRoles(s.kit.vault);
+    root.append(h('p', { class: 'lead' }, `${sentinelSuspectText(roles.sentinel)} Both are done in `, h('a', { href: '#settings', text: 'Settings' }), '.'));
+    if (await unfreezeFlow(root, roles.sentinel)) await ctx.refreshVault();
   })().catch((e) => root.append(h('div', { class: 'note bad', text: errText(e) })));
 }

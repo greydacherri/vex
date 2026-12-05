@@ -9,6 +9,7 @@ import { simulate } from '../lib/vault.js';
 import { readVaultV2, prepareRecovery } from '../lib/vault-v2.js';
 import { shortHash, sourceLabel, isOlderRecoveryCopy, guardiansEnabled } from '../lib/v2view.js';
 import { parseAddress } from '../lib/units.js';
+import { ROLES_KEPT } from '../lib/roles-view.js';
 import {
   state, h, chain, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker, waitClick, saveKitStep, ensureAccount,
   sendAndWait, signingLock, explorerLink,
@@ -60,7 +61,7 @@ export function finalizeBox(parent, vault) {
       s.status('info', 'Simulating…');
       await simulate(rpcUrl(), { from: await ensureAccount(), ...tx });
       const { hash } = await sendAndWait(tx, s);
-      s.status('ok', 'Recovery finalized: the proposed key is now the main key. Open the vault with the new main kit.');
+      s.status('ok', `Recovery finalized: the proposed key is now the main key. Open the vault with the new main kit. ${ROLES_KEPT}`);
       s.body.append(h('p', {}, 'Transaction: ', explorerLink('tx', hash)));
     } catch (e) { s.status('bad', errText(e)); }
     await refresh();
@@ -131,7 +132,7 @@ async function recoverFlow(root, kitBox, ui, bar) {
   const sealed = await sealStep(root, mainKit, { title: 'Seal the new main kit', label: 'New main kit password' });
   await saveMainKit(root, mainKit, sealed.text, hash, {
     title: 'Download the NEW main kit first', tag: '-new',
-    lead: 'Nothing is sent until it is saved. Once the recovery finalizes (48 hours after the proposal), only this kit can spend.',
+    lead: `Nothing is sent until it is saved. Once the recovery finalizes (48 hours after the proposal), only this kit can act as the main key. ${ROLES_KEPT}`,
   });
   await registerStep(root, kp.pk, hash);
 
@@ -231,7 +232,7 @@ async function guardianKeyFlow(root, vaultIn, box) {
   const sealed = await sealStep(root, mainKit, { title: 'Seal the new main kit', label: 'New main kit password' });
   await saveMainKit(root, mainKit, sealed.text, hash, {
     title: 'Download the NEW main kit first', tag: '-new',
-    lead: 'Nothing is sent until it is saved. Once the guardian recovery finalizes, only this kit can spend.',
+    lead: `Nothing is sent until it is saved. Once the guardian recovery finalizes, only this kit can act as the main key. ${ROLES_KEPT}`,
   });
   await registerStep(root, kp.pk, hash);
 

@@ -114,6 +114,19 @@ export function expiryFrom(now, count, unit) {
   return BigInt(now) + secs;
 }
 
+/** "daily key / 2 agents / sentinel" for the roles set in a readRoleSummary result, or null when none is set. */
+export function rolesActiveText(r) {
+  if (!r) return null;
+  const parts = [];
+  if (r.dailyKey) parts.push('daily key');
+  if (r.agents > 0) parts.push(`${r.agents} agent${r.agents === 1 ? '' : 's'}`);
+  if (r.sentinel) parts.push('sentinel');
+  return parts.length ? parts.join(' / ') : null;
+}
+
+/** A main-key change keeps every role (stage-3 rule: say it wherever a new main key is made or the roles are shown). */
+export const ROLES_KEPT = 'The daily key, agents and sentinel set before stay in place (and a freeze stays on) — review them in Settings.';
+
 /** The "not a Vex V2 vault" message for detectVaultVersion's answer (0 = no code, 1 = stage-1); null for 2. */
 export function notV2Message(version, vault, chainName) {
   if (version === 2) return null;

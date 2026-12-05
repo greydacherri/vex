@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   detectRoles, agentExpiry, ethMeta, fmtAmount, tokenLabel, maxSpendable, parseTokenAmount, dailyLimitFields,
-  parseRecipients, expiryFrom, notV2Message, parseDecimals, readTokenDecimals, MAX_UINT256,
+  parseRecipients, expiryFrom, notV2Message, parseDecimals, readTokenDecimals, MAX_UINT256, rolesActiveText, ROLES_KEPT,
 } from '../lib/roles-view.js';
 import { ETH, DAY, AGENT_SPEND_MARGIN } from '../lib/roles-v2.js';
 import { toChecksumAddress } from '../lib/units.js';
@@ -144,4 +144,14 @@ test('parseTokenAmount: an amount above uint256 gets a plain "too large" message
   assert.throws(() => parseTokenAmount(MAX_UINT256.toString() + '0', { token: TOK, decimals: 0, symbol: 'Z' }), /too large/);
   assert.equal(parseTokenAmount(MAX_UINT256.toString(), { token: TOK, decimals: 0, symbol: 'Z' }), MAX_UINT256);
   assert.throws(() => parseTokenAmount('1', { token: TOK, decimals: 78, symbol: 'X' }), /decimals are unknown/);
+});
+
+test('rolesActiveText lists the roles set (the vault bar keeps them visible after a main-key change)', () => {
+  assert.equal(rolesActiveText(null), null);
+  assert.equal(rolesActiveText({ dailyKey: null, agents: 0, sentinel: null }), null);
+  assert.equal(rolesActiveText({ dailyKey: DK, agents: 0, sentinel: null }), 'daily key');
+  assert.equal(rolesActiveText({ dailyKey: null, agents: 1, sentinel: null }), '1 agent');
+  assert.equal(rolesActiveText({ dailyKey: DK, agents: 3, sentinel: AG }), 'daily key / 3 agents / sentinel');
+  assert.match(ROLES_KEPT, /daily key, agents and sentinel set before stay in place/);
+  assert.match(ROLES_KEPT, /Settings/);
 });

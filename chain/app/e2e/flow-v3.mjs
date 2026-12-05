@@ -28,7 +28,9 @@ import { simulate, getBalance, hasCode, call, KeyMismatchError } from '../lib/va
 import {
   readVaultV2, prepareActionV2, prepareRecovery, prepareRegistration, predictVaultV2, TX_GAS_CAP, RECOVERY_DELAY,
 } from '../lib/vault-v2.js';
-import { readRolesV2, prepareRoleTx, RoleTxError, PolicyError, ETH, DAY, ROLE_NOTICE } from '../lib/roles-v2.js';
+import { readRolesV2, readRoleSummary, prepareRoleTx, RoleTxError, PolicyError, ETH, DAY, ROLE_NOTICE } from '../lib/roles-v2.js';
+import { rolesActiveText } from '../lib/roles-view.js';
+import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 
 const CHAIN_ID = 31337;
 const NET = { ...CHAINS[CHAIN_ID], chainId: CHAIN_ID };
@@ -100,8 +102,20 @@ async function roleSend(label, args) {
   const fresh = await p.recheck();
   assert.equal(fresh.calldata, p.calldata);
   await simulate(URL, fresh.tx);
-  await send(label, fresh.tx);
-  return fresh;
+  const receipt = await send(label, fresh.tx);
+  return { ...fresh, receipt };
+}
+
+const bytesHex = (b) => '0x' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const word = (a) => '0x' + a.slice(2).toLowerCase().padStart(64, '0');
+
+/** The vault's spend event in `receipt`: topic1 = the role address; data = token, to, amount. */
+function assertSpentEvent(receipt, sig, role, token, to, amount) {
+  const topic0 = bytesHex(keccak_256(new TextEncoder().encode(sig)));
+  const logs = receipt.logs.filter((l) => l.address.toLowerCase() === vault.toLowerCase() && l.topics[0] === topic0);
+  assert.equal(logs.length, 1, `${sig}: one event`);
+  assert.deepEqual(logs[0].topics, [topic0, word(role)]);
+  assert.equal(logs[0].data, word(token) + word(to).slice(2) + amount.toString(16).padStart(64, '0'));
 }
 
 const roleData = ({ role, token, to, amount }) => (role === 'daily' ? encodeDailySpend({ token, to, amount })
@@ -166,7 +180,8 @@ async function main() {
   const day = (over) => ({ role: 'daily', from: dailyAcct, token: ETH, to: bob, ...over });
   await roleRefused(day({ from: alice, amount: E('0.01') }), 'NotDailyKey');
   const bob0 = await getBalance(URL, bob);
-  await roleSend('dailySpend 0.06 ETH', day({ amount: E('0.06') }));
+  const d1 = await roleSend('dailySpend 0.06 ETH', day({ amount: E('0.06') }));
+  assertSpentEvent(d1.receipt, 'DailySpent(address,address,address,uint256)', dailyAcct, ETH, bob, E('0.06'));
   await roleSend('dailySpend 0.04 ETH', day({ amount: E('0.04') }));
   assert.equal(await getBalance(URL, bob) - bob0, E('0.1'));
   r = await readRolesV2(URL, vault);
@@ -203,7 +218,8 @@ async function main() {
   ok('bad agent policies refused before signing (expiry vs chain time, recipients 0/9/zero/vault/duplicate, zero limit, vault)');
 
   const ag = (over) => ({ role: 'agent', from: agentA, token: TOK, to: bob, ...over });
-  await roleSend('agentSpend 40 TOK -> bob', ag({ amount: E('40') }));
+  const a1 = await roleSend('agentSpend 40 TOK -> bob', ag({ amount: E('40') }));
+  assertSpentEvent(a1.receipt, 'AgentSpent(address,address,address,uint256)', agentA, TOK, bob, E('40'));
   assert.equal(await erc20Balance(TOK, bob), E('40'));
   await roleRefused(ag({ to: carol, amount: E('1') }), 'RecipientNotAllowed');
   await roleRefused(ag({ token: ETH, amount: E('1') }), 'WrongToken');
@@ -266,6 +282,8 @@ async function main() {
   ok('while frozen: main-key withdraw and Migrate, daily key and agent B are all refused (app and vault: Frozen)');
 
   // the main key is "lost": the recovery key proposes K2, 48 h later anyone finalizes, the vault is still frozen
+  const rolesBefore = await readRoleSummary(URL, vault);
+  assert.equal(rolesActiveText(rolesBefore), 'daily key / 7 agents / sentinel');
   const reg2 = await prepareRegistration(URL, mlDsaVerifier, K2.pk);
   if (reg2) await send('register next main key K2', { from: dev, ...reg2 });
   const k2Text = await sealKit(freshMainKit(CHAIN_ID, vault, K2seed), PW);
@@ -281,12 +299,13 @@ async function main() {
   await send('finalizeRecovery while frozen', { from: alice, to: vault, data: encodeFinalizeRecovery() });
   assert.equal((await readVaultV2(URL, vault)).mainKeyHash, keyHash(K2.pk));
   assert.equal((await readRolesV2(URL, vault)).frozen, true);
+  assert.deepEqual(await readRoleSummary(URL, vault), rolesBefore, 'finalizeRecovery keeps the daily key, agents and sentinel');
   await assert.rejects(
     prepareActionV2({ url: URL, chainId: CHAIN_ID, kit: await openKit(mainText, PW), kind: KIND_V2.Unfreeze, fields: {} }),
     KeyMismatchError,
   );
   mainText = k2Text;
-  ok('recovery proposed and finalized after 48 h while frozen; K2 is the main key; the old K1 kit is refused');
+  ok('recovery proposed and finalized after 48 h while frozen; K2 is the main key; the old K1 kit is refused; daily key, agents and sentinel unchanged');
 
   await mainAction(dev, mainText, KIND_V2.Unfreeze, {}, 'execute Unfreeze (K2)');
   assert.equal((await readRolesV2(URL, vault)).frozen, false);

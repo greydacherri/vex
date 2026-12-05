@@ -48,6 +48,8 @@ export function renderMigrateV2(root, ctx) {
         ['Move everything to', v.vault],
         [chain().currency, `${formatUnits(eth)} (all)`],
         ['Tokens', infos.length ? infos.map((t, i) => `${formatTokenAmount(t.balance, t.decimals, t.symbol)} (${tokens[i]})`).join(', ') : 'none'],
+        ['Roles', 'The old vault keeps its daily key, agents and sentinel (they could still spend anything sent to it later). '
+          + 'The new vault starts with none: set them again there. Do not deposit to the old address.'],
       ],
       beforeSend: () => noPendingRecovery(old.kit.vault),
     });
@@ -55,7 +57,7 @@ export function renderMigrateV2(root, ctx) {
     old.retired = `Migrated to ${v.vault}. This vault is empty; its kits are retired.`;
     emit();
     const openNew = h('button', { class: 'pill', type: 'button', text: 'Open the new vault' });
-    root.append(h('div', { class: 'note ok', text: 'Migration confirmed. Keep the new main and recovery kits.' }), h('div', { class: 'btns' }, openNew));
+    root.append(h('div', { class: 'note ok', text: 'Migration confirmed. Keep the new main and recovery kits. The new vault has no daily key, agents or sentinel yet: set them again in Settings if you want them. Do not deposit to the old address.' }), h('div', { class: 'btns' }, openNew));
     await waitClick(openNew);
     state.session = v2Session(v.mainKit, v.mainPassword, v.mainText);
     emit();

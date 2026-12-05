@@ -7,7 +7,7 @@ import {
   REGISTER_GAS_FLOOR, TX_GAS_CAP,
 } from '../lib/vault-v2.js';
 import { detectVaultVersion, v2KitFilename, recoveryStatus, chainNow, shortHash } from '../lib/v2view.js';
-import { readFrozen, NotV2VaultError } from '../lib/roles-v2.js';
+import { readFrozen, readRoleSummary, NotV2VaultError } from '../lib/roles-v2.js';
 import {
   state, h, chain, rpcUrl, cs, errText, stepBox, waitClick, saveKitStep, passwordPair, ensureAccount, sendAndWait,
   signingLock, explorerLink,
@@ -37,17 +37,19 @@ export function v2Session(kit, password, sealed, retired = null) {
 }
 
 /**
- * readVaultV2 + balance + the block's timestamp (for the recovery countdown) + frozen (null for a V2 build without
- * the sentinel; the frozen banner then stays hidden).
+ * readVaultV2 + balance + the block's timestamp (for the recovery countdown) + frozen and roles (readRoleSummary)
+ * (both null for a V2 build without the roles; the frozen banner and the roles notice then stay hidden).
  */
 export async function readV2Info(vault) {
   const url = rpcUrl();
   const [st, balance] = await Promise.all([readVaultV2(url, vault), getBalance(url, vault)]);
-  const [ts, frozen] = await Promise.all([
+  const noRoles = (e) => { if (e instanceof NotV2VaultError) return null; throw e; };
+  const [ts, frozen, roles] = await Promise.all([
     blockTimestamp(url, st.block),
-    readFrozen(url, vault, st.block).catch((e) => { if (e instanceof NotV2VaultError) return null; throw e; }),
+    readFrozen(url, vault, st.block).catch(noRoles),
+    readRoleSummary(url, vault, st.block).catch(noRoles),
   ]);
-  return { ...st, balance, frozen, blockTs: Number(ts), readAt: Date.now() };
+  return { ...st, balance, frozen, roles, blockTs: Number(ts), readAt: Date.now() };
 }
 
 export const pendingStatus = (info) => (info ? recoveryStatus(info.pending, chainNow(info.blockTs, info.readAt)) : { pending: false });
