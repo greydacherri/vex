@@ -27,10 +27,10 @@ Not deployed yet. Addresses and code hashes will appear here from `chain/deploym
 
 | Contract | Address | Code hash (keccak256 of runtime code) |
 |---|---|---|
-| QVaultFactory | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` | `0xd7cec6e60748d5bc46121b021aa28c452647eea4ddf02ee4731bd00fefd9d161` |
-| WotsMerkleVerifier | `0x5FbDB2315678afecb367f032d93F642f64180aa3` | `0x8d496beb8ac81a2daa3dc4e79a61a84f32019fcfee5bc64f76e150f2c65af250` |
+| QVaultFactory | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` | `0x6dd73ad2df3d98521f59a1d0600054b2ec1a2001245bf58e135b579b86fe2790` |
+| WotsMerkleVerifier | `0x5FbDB2315678afecb367f032d93F642f64180aa3` | `0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809` |
 
-Built from commit `9a34469`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
+Built from commit `5071e11`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
 
 #### Gas
 
