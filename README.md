@@ -95,7 +95,7 @@ Not deployed yet. Addresses and code hashes will appear here from `chain/deploym
 | VexFactoryV2 | `0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9` | `0xd5a5e6194ad8c81bd2adc130ef55b8e3d33f70662af6cb00bbe304b057c21463` |
 | MlDsa65Verifier | `0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0` | `0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7` |
 
-Built from commit `5a4159c`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
+Built from commit `b954f99`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
 
 #### Gas
 
@@ -124,6 +124,15 @@ Built from commit `5a4159c`. Anvil deploys from the default dev account are dete
 | `execute` SetGuardians | 3,743,593 | 3,849,877 |
 | `execute` CancelRecovery (one pending) | 3,738,797 | 3,844,649 |
 | `proposeRecovery` (recovery key) | 212,568 | 273,904 |
+| `execute` SetDailyKey (replace a key, 8 tokens) | 3,990,233 | 4,099,661 |
+| `execute` SetAgent (replace an agent, 8 recipients) | 3,743,398 | 3,851,378 |
+| `execute` RevokeAgent | 3,724,553 | 3,830,533 |
+| `execute` SetSentinel | 3,727,956 | 3,833,900 |
+| `execute` Unfreeze | 3,694,595 | 3,800,495 |
+| `freeze` (sentinel) | 9,152 | 30,216 |
+| `dailySpend` ETH (daily key) | 68,744 | 90,300 |
+| `dailySpend` ERC-20 (daily key) | 67,291 | 88,871 |
+| `agentSpend` ERC-20 (agent) | 71,952 | 93,532 |
 | `approveRecovery` (first guardian) | 46,380 | 67,956 |
 | `approveRecovery` (second guardian, starts the wait) | 73,351 | 94,927 |
 | `finalizeRecovery` (after 48 h) | 52,378 | 73,442 |

@@ -28,7 +28,9 @@ test('every deployment file and gas figure appears in the rendered docs', async 
   ].map((k) => [kv[`${k}_exec`], kv[`${k}_tx`]]));
   assert.deepEqual(PROOF.gasV2.map((g) => [g.exec, g.tx]), [
     'register', 'create', 'TransferETH', 'TransferERC20', 'RotateMain', 'Migrate_ETH_and_2_tokens', 'SetRecovery', 'SetGuardians',
-    'CancelRecovery_pending', 'ProposeRecovery', 'ApproveRecovery_first', 'ApproveRecovery_second', 'FinalizeRecovery',
+    'CancelRecovery_pending', 'ProposeRecovery',
+    'SetDailyKey_replace_8_tokens', 'SetAgent_replace_8_recipients', 'RevokeAgent', 'SetSentinel', 'Unfreeze', 'Freeze',
+    'DailySpend_ETH', 'DailySpend_ERC20', 'AgentSpend_ERC20', 'ApproveRecovery_first', 'ApproveRecovery_second', 'FinalizeRecovery',
   ].map((k) => [kv[`v2_${k}_exec`], kv[`v2_${k}_tx`]]));
   assert.equal(PROOF.vendored.verifier.commit, '088fee22dcacfc788fbf79bcc1b62daf4f26a5cf');
   assert.equal(PROOF.label, LABEL);

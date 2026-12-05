@@ -24,7 +24,7 @@ export const PROOF = {
       "factoryV2CodeHash": "0xd5a5e6194ad8c81bd2adc130ef55b8e3d33f70662af6cb00bbe304b057c21463",
       "mlDsaVerifier": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
       "mlDsaVerifierCodeHash": "0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7",
-      "commit": "5a4159c"
+      "commit": "b954f99"
     }
   ],
   "gas": [
@@ -119,6 +119,51 @@ export const PROOF = {
       "label": "proposeRecovery (recovery key)",
       "exec": "212568",
       "tx": "273904"
+    },
+    {
+      "label": "execute SetDailyKey (replace a key, 8 tokens)",
+      "exec": "3990233",
+      "tx": "4099661"
+    },
+    {
+      "label": "execute SetAgent (replace an agent, 8 recipients)",
+      "exec": "3743398",
+      "tx": "3851378"
+    },
+    {
+      "label": "execute RevokeAgent",
+      "exec": "3724553",
+      "tx": "3830533"
+    },
+    {
+      "label": "execute SetSentinel",
+      "exec": "3727956",
+      "tx": "3833900"
+    },
+    {
+      "label": "execute Unfreeze",
+      "exec": "3694595",
+      "tx": "3800495"
+    },
+    {
+      "label": "freeze (sentinel)",
+      "exec": "9152",
+      "tx": "30216"
+    },
+    {
+      "label": "dailySpend ETH (daily key)",
+      "exec": "68744",
+      "tx": "90300"
+    },
+    {
+      "label": "dailySpend ERC-20 (daily key)",
+      "exec": "67291",
+      "tx": "88871"
+    },
+    {
+      "label": "agentSpend ERC-20 (agent)",
+      "exec": "71952",
+      "tx": "93532"
     },
     {
       "label": "approveRecovery (first guardian)",
