@@ -78,6 +78,19 @@ code, .mono { font: 13px/1.5 var(--mono); word-break: break-all; }
 .recbanner dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0; }
 .recbanner dd { margin: 0; word-break: break-all; }
 
+/* daily key / agents / sentinel */
+h2.sub { font-size: 24px; margin-top: 36px; }
+table.roles { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 14px; }
+table.roles th { text-align: left; font: 400 11px/1.4 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); padding: 6px 8px; border-bottom: 1px dashed var(--rule); }
+table.roles td { padding: 6px 8px; border-bottom: 1px dashed var(--rule); word-break: break-all; }
+dl.kvlist { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0; }
+dl.kvlist dt { font: 400 11px/1.9 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+dl.kvlist dd { margin: 0; word-break: break-all; }
+.agent { border-top: 1px dashed var(--rule); padding-top: 10px; margin-top: 10px; }
+.tokrow { border-top: 1px dashed var(--rule); margin-top: 12px; }
+.badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font: 400 11px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.badge.bad { color: var(--bad); border: 1px solid rgba(240, 113, 90, .6); }
+
 /* forms */
 label { display: block; margin: 16px 0 6px; }
 input[type=text], input[type=password], textarea, select {

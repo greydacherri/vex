@@ -11,6 +11,7 @@ import { decodeRevert } from '../lib/vault.js';
 import { prepareActionV2 } from '../lib/vault-v2.js';
 import {
   readRolesV2, prepareRoleTx, checkRoleTx, checkMainKeyPolicy, RoleTxError, PolicyError, ETH, DAY, EXPIRY_MARGIN,
+  AGENT_SPEND_MARGIN, NotV2VaultError, secondsUntilReset, readFrozen,
 } from '../lib/roles-v2.js';
 
 const URL_ = 'http://fake.rpc';
@@ -118,7 +119,10 @@ globalThis.fetch = async (_url, req) => {
   } else if (method === 'eth_call') {
     const { to, data } = params[0];
     calls.push(params[1]);
-    if (lc(to) === lc(VAULT)) result = vaultCall(data);
+    if (lc(to) === lc(VAULT) && S.vaultCode === 'none') result = '0x'; // no contract at the address
+    else if (lc(to) === lc(VAULT) && S.vaultCode === 'other') { // a contract without the role getters: reverts
+      return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id, error: { code: 3, message: 'execution reverted', data: '0x' } }) };
+    } else if (lc(to) === lc(VAULT)) result = vaultCall(data);
     else if (lc(to) === lc(TOK) && data.startsWith(sel('balanceOf(address)'))) result = '0x' + w(S.balance[lc(TOK)]);
     else if (lc(to) === lc(ML) && data.startsWith(sel('isRegistered(bytes32)'))) result = '0x' + w(1);
     else throw new Error(`fake rpc: unexpected eth_call to ${to}`);
@@ -427,4 +431,69 @@ test('decodeRevert names the stage-3 errors', () => {
   for (const n of ['NotSentinel', 'NotDailyKey', 'BadPolicy', 'BadRecipient', 'NotAgent', 'AgentExpired', 'RecipientNotAllowed', 'WrongToken', 'TooManyAgents']) {
     assert.match(decodeRevert(sel(`${n}()`)), new RegExp(`^${n}`));
   }
+});
+
+// ----------------------------------------------------------------- Task 6 follow-ups
+
+test('recheck({ from }) refuses when the wallet account changed, and passes for the same account (any case)', async () => {
+  const p = await prepareRoleTx(daily());
+  await rejectsCode(p.recheck({ from: STRANGER }), 'WrongWallet', /not 0x/);
+  await rejectsCode(p.recheck({ from: null }), 'WrongWallet', /now none/);
+  const fresh = await p.recheck({ from: DK.toUpperCase().replace('0X', '0x') });
+  assert.equal(fresh.calldata, p.calldata);
+  const s = await prepareRoleTx({ rpc: URL_, vault: VAULT, role: 'sentinel', from: SENT });
+  await rejectsCode(s.recheck({ from: DK }), 'WrongWallet');
+  assert.equal((await s.recheck({ from: SENT })).from, lc(SENT));
+});
+
+test('an agent spend is refused when the agent expires within AGENT_SPEND_MARGIN (chain time)', async () => {
+  assert.equal(AGENT_SPEND_MARGIN, 120n);
+  S.policy[lc(AG2)].expiry = S.time + AGENT_SPEND_MARGIN;
+  await rejectsCode(prepareRoleTx(agent({ from: AG2, token: ETH, amount: 1n })), 'ExpiresSoon', /120 s/);
+  S.policy[lc(AG2)].expiry = S.time + AGENT_SPEND_MARGIN + 1n;
+  const p = await prepareRoleTx(agent({ from: AG2, token: ETH, amount: 1n }));
+  S.time += 2n; // the chain moved on before Send: recheck() refuses
+  await rejectsCode(p.recheck({ from: AG2 }), 'ExpiresSoon');
+});
+
+test('messages use the amount format the caller passes; no NaN without resetsIn in a snapshot', async () => {
+  spend(S.dailySpent, DK, ETH, E / 20n);
+  const fmt = (v) => `${v / (E / 100n)} cETH`;
+  await rejectsCode(prepareRoleTx(daily({ amount: E / 10n, fmt })), 'OverLimit', /5 cETH left of 10 cETH \(spent today 5 cETH\)/);
+  S.balance[ETH] = E / 100n;
+  await rejectsCode(prepareRoleTx(daily({ amount: E / 50n, fmt })), 'InsufficientBalance', /holds 1 cETH.*less than 2 cETH/);
+  const roles = {
+    time: T0, frozen: false, sentinel: null,
+    daily: { key: lc(DK), enabled: true, tokens: [{ token: ETH, limit: 10n, spent: 4n, remaining: 6n }] }, agents: [],
+  };
+  assert.throws(() => checkRoleTx(roles, { vault: VAULT, role: 'daily', from: DK, token: ETH, to: BOB, amount: 7n }), (e) => {
+    assert.doesNotMatch(e.message, /NaN/);
+    assert.match(e.message, /in 14 h 0 min/); // 10:00 UTC chain time -> 14 h to the reset
+    return true;
+  });
+  delete roles.time;
+  assert.throws(() => checkRoleTx(roles, { vault: VAULT, role: 'daily', from: DK, token: ETH, to: BOB, amount: 7n }), (e) => {
+    assert.doesNotMatch(e.message, /NaN|undefined/);
+    return true;
+  });
+});
+
+test('secondsUntilReset: from chain time to the next 00:00 UTC; null for a missing time', () => {
+  assert.equal(secondsUntilReset(T0), 14n * 3600n);
+  assert.equal(secondsUntilReset(20_000n * DAY), DAY);
+  assert.equal(secondsUntilReset(Number(20_000n * DAY - 1n)), 1n);
+  assert.equal(secondsUntilReset(undefined), null);
+  assert.equal(secondsUntilReset('x'), null);
+  assert.equal(secondsUntilReset(-1n), null);
+});
+
+test('readRolesV2 / prepareRoleTx / readFrozen: no contract, or a contract without role getters -> NotV2VaultError', async () => {
+  for (const kind of ['none', 'other']) {
+    S.vaultCode = kind;
+    await assert.rejects(readRolesV2(URL_, VAULT), (e) => e instanceof NotV2VaultError && /not a Vex V2 vault/.test(e.message));
+    await assert.rejects(prepareRoleTx(daily()), NotV2VaultError);
+    await assert.rejects(readFrozen(URL_, VAULT), NotV2VaultError);
+  }
+  S.vaultCode = undefined;
+  assert.equal(await readFrozen(URL_, VAULT), false);
 });

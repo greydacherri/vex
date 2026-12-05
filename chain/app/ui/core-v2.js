@@ -7,6 +7,7 @@ import {
   REGISTER_GAS_FLOOR, TX_GAS_CAP,
 } from '../lib/vault-v2.js';
 import { detectVaultVersion, v2KitFilename, recoveryStatus, chainNow, shortHash } from '../lib/v2view.js';
+import { readFrozen, NotV2VaultError } from '../lib/roles-v2.js';
 import {
   state, h, chain, rpcUrl, cs, errText, stepBox, waitClick, saveKitStep, passwordPair, ensureAccount, sendAndWait,
   signingLock, explorerLink,
@@ -35,12 +36,18 @@ export function v2Session(kit, password, sealed, retired = null) {
   return { v: 2, kit, main: mainKeyFromKit(kit), password, sealed, retired, info: null };
 }
 
-/** readVaultV2 + balance + the block's timestamp (for the recovery countdown). */
+/**
+ * readVaultV2 + balance + the block's timestamp (for the recovery countdown) + frozen (null for a V2 build without
+ * the sentinel; the frozen banner then stays hidden).
+ */
 export async function readV2Info(vault) {
   const url = rpcUrl();
   const [st, balance] = await Promise.all([readVaultV2(url, vault), getBalance(url, vault)]);
-  const ts = await blockTimestamp(url, st.block);
-  return { ...st, balance, blockTs: Number(ts), readAt: Date.now() };
+  const [ts, frozen] = await Promise.all([
+    blockTimestamp(url, st.block),
+    readFrozen(url, vault, st.block).catch((e) => { if (e instanceof NotV2VaultError) return null; throw e; }),
+  ]);
+  return { ...st, balance, frozen, blockTs: Number(ts), readAt: Date.now() };
 }
 
 export const pendingStatus = (info) => (info ? recoveryStatus(info.pending, chainNow(info.blockTs, info.readAt)) : { pending: false });

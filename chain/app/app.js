@@ -14,6 +14,9 @@ import { renderScan } from './ui/scan.js';
 import { renderDocs } from './ui/docs.js';
 import { isV2, readV2Info, pendingStatus, LABEL } from './ui/core-v2.js';
 import { renderSettings, renderCancel } from './ui/settings.js';
+import { renderUnfreeze, FROZEN_TEXT } from './ui/roles-settings.js';
+import { renderSpend } from './ui/spend.js';
+import { renderSentinel } from './ui/sentinel.js';
 import { renderRecovery } from './ui/recovery.js';
 import { renderGuardian } from './ui/guardian.js';
 import { renderMigrateV2 } from './ui/migrate-v2.js';
@@ -24,9 +27,10 @@ const SCREENS = {
   withdraw: renderWithdraw, rotate: renderRotate, scan: renderScan, docs: renderDocs,
   migrate: (root, ctx) => (isV2() ? renderMigrateV2 : renderMigrate)(root, ctx),
   settings: renderSettings, cancel: renderCancel, recovery: renderRecovery, guardian: renderGuardian,
+  spend: renderSpend, sentinel: renderSentinel, unfreeze: renderUnfreeze,
 };
 /** Screens that work without an open vault. */
-const OPEN_SCREENS = ['create', 'open', 'scan', 'docs', 'recovery', 'guardian'];
+const OPEN_SCREENS = ['create', 'open', 'scan', 'docs', 'recovery', 'guardian', 'spend', 'sentinel'];
 const $ = (id) => document.getElementById(id);
 
 // ----------------------------------------------------------------- vault status
@@ -103,6 +107,7 @@ function renderVaultbarV2(bar, s) {
     kv('Guardians', i ? (guardiansEnabled(i.guardians) ? '3 (ordinary wallets)' : 'none') : '…'),
     kv('Recovery leaves used', i ? `${i.recHighestUsed + 1} / 1024` : '…'),
     kv('Nonce', i ? String(i.nonce) : '…'),
+    kv('Frozen', i ? (i.frozen === null ? 'n/a' : i.frozen ? 'YES (sentinel)' : 'no') : '…'),
     h('div', { class: 'kv wide' }, h('span', { class: 'mono-l', text: LABEL })),
   );
   bar.classList.toggle('hot', !s.retired);
@@ -139,6 +144,19 @@ function renderBanner() {
       : 'If you did not start this, cancel it with your main key before the time runs out. After that, anyone can finalize it and your current main key stops working.' }),
     s.retired ? h('p', { class: 'mono-l', text: 'This kit is not the current main key, so it cannot cancel.' }) : h('div', { class: 'btns' }, cancel),
   );
+}
+
+/** Frozen banner: on every screen while the open V2 vault is frozen, with Unfreeze when this kit is the main key. */
+function renderFrozenBanner() {
+  const el = $('frozenbanner');
+  const s = state.session;
+  const frozen = isV2(s) && s.info && s.info.frozen === true;
+  el.hidden = !frozen;
+  if (!frozen) { el.replaceChildren(); return; }
+  const unfreeze = h('button', { class: 'pill sm', type: 'button', text: 'Unfreeze', onclick: () => { location.hash = '#unfreeze'; } });
+  el.replaceChildren(h('h3', { text: FROZEN_TEXT }),
+    h('p', { text: 'Every outgoing transfer is refused until then: main-key withdrawals and Migrate, the daily key and all agents. Settings changes, recovery and guardians still work.' }),
+    s.retired ? h('p', { class: 'mono-l', text: 'This kit is not the current main key, so it cannot unfreeze.' }) : h('div', { class: 'btns' }, unfreeze));
 }
 
 function alertBar(text) {
@@ -202,7 +220,7 @@ function route(force = false) {
   if (!SCREENS[name]) name = 'create';
   if (!state.session && !OPEN_SCREENS.includes(name)) name = 'open';
   if (isV2() && name === 'rotate') name = 'settings';
-  if (state.session && !isV2() && (name === 'settings' || name === 'cancel')) name = 'rotate';
+  if (state.session && !isV2() && (name === 'settings' || name === 'cancel' || name === 'unfreeze')) name = 'rotate';
   if (name === current && !force) return;
   current = name;
   for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('active', a.dataset.screen === name);
@@ -216,6 +234,7 @@ function route(force = false) {
 state.listeners.add(renderHeader);
 state.listeners.add(renderVaultbar);
 state.listeners.add(renderBanner);
+state.listeners.add(renderFrozenBanner);
 let hadSession = false;
 state.listeners.add(() => { // re-route when a vault is opened or closed
   if (!!state.session !== hadSession) { hadSession = !!state.session; if (!state.session) route(true); }

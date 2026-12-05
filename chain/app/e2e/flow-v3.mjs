@@ -76,12 +76,12 @@ async function mainAction(from, sealed, kind, fields, label) {
   return p;
 }
 
-/** The app refuses a main-key action before signing (PolicyError `code`). */
-async function mainRefused(sealed, kind, fields, code) {
+/** The app refuses a main-key action before signing (PolicyError `code`); `why` names the case in a failure. */
+async function mainRefused(sealed, kind, fields, code, why = '') {
   const kit = await openKit(sealed, PW);
   await assert.rejects(prepareActionV2({ url: URL, chainId: CHAIN_ID, kit, kind, fields }), (e) => {
-    assert.ok(e instanceof PolicyError, `${e && e.name}: ${e && e.message}`);
-    assert.equal(e.code, code, e.message);
+    assert.ok(e instanceof PolicyError, `${why ? `${why}: ` : ''}${e && e.name}: ${e && e.message}`);
+    assert.equal(e.code, code, `${why ? `${why}: ` : ''}${e.message}`);
     return true;
   });
 }

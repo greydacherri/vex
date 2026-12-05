@@ -8,16 +8,22 @@
 //  - remaining = max(0, limit - spent): a limit lowered below today's spent amount leaves 0, not a negative number;
 //  - a role transaction is built only when the connected wallet IS the role, the vault is not frozen (freeze itself
 //    excepted), the recipient is a valid non-zero address other than the vault (and on the agent's list), the agent
-//    has not expired (block.timestamp >= expiry), the token is the agent's token or has a daily limit, the amount is
-//    at most what is left today and at most the vault's balance;
-//  - the caller re-validates with recheck() right before sending: it reads the chain again and throws if anything
-//    changed (another spend landed, the vault was frozen, the role was replaced or revoked).
+//    has not expired (block.timestamp >= expiry) and does not expire within AGENT_SPEND_MARGIN (a spend sent then
+//    could land after the expiry and revert), the token is the agent's token or has a daily limit, the amount is at
+//    most what is left today and at most the vault's balance;
+//  - the caller re-validates with recheck({ from }) right before sending: it checks the wallet's account is still
+//    the one the transaction was prepared for, reads the chain again, and throws only if the transaction would now
+//    fail (another spend used up the limit, the vault was frozen, the role was replaced or revoked, the agent is
+//    about to expire); otherwise it resolves to a fresh result;
+//  - an address that does not answer the role getters (no code, a stage-1 vault, an older V2 build) is reported as
+//    NotV2VaultError, not as a decoding error.
 import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 import { rpc } from './rpc.js';
 import { call } from './vault.js';
 import { bytesToHex } from './signer.js';
 import { encodeDailySpend, encodeAgentSpend, encodeFreeze, KIND_V2 } from './abi.js';
 import { parseAddress } from './units.js';
+import { formatDuration } from './v2view.js';
 
 const enc = new TextEncoder();
 const sel = (sig) => bytesToHex(keccak_256(enc.encode(sig)).slice(0, 4));
@@ -38,6 +44,11 @@ export const MAX_RECIPIENTS = 8;
  * the contract requires expiry > block.timestamp of the block that includes the transaction, which comes later.
  */
 export const EXPIRY_MARGIN = 300n;
+/**
+ * An agent spend is refused when the agent expires within this many seconds of the chain's current time: the
+ * transaction lands in a later block, and the contract rejects it once block.timestamp >= expiry.
+ */
+export const AGENT_SPEND_MARGIN = 120n;
 
 /** What the app tells the user about the three roles (stage-3 rule: say it plainly). */
 export const ROLE_NOTICE = Object.freeze({
@@ -59,6 +70,16 @@ export class RoleTxError extends Error {
   }
 }
 
+/** The address is not a VexV2 vault with daily key, agents and sentinel (no code, a stage-1 vault, an older build). */
+export class NotV2VaultError extends Error {
+  constructor(vault) {
+    super(`${vault} is not a Vex V2 vault on this network (no contract there, or a contract without a daily key, `
+      + 'agents and sentinel). Check the address and the network.');
+    this.name = 'NotV2VaultError';
+    this.code = 'NotV2Vault';
+  }
+}
+
 /** Main-key action parameters the vault would refuse (BadPolicy, TooManyAgents, NotAgent, NotFrozen, Frozen). */
 export class PolicyError extends Error {
   constructor(code, message) {
@@ -70,6 +91,14 @@ export class PolicyError extends Error {
 
 const isZero = (a) => /^0x0{40}$/i.test(String(a));
 const remainingOf = (limit, spent) => (spent < limit ? limit - spent : 0n);
+
+/** Seconds from chain time `time` (BigInt or integer) to the next 00:00 UTC; null when `time` is not a valid time. */
+export function secondsUntilReset(time) {
+  let t;
+  try { t = BigInt(time); } catch { return null; }
+  if (t < 0n) return null;
+  return DAY - (t % DAY);
+}
 
 // ----------------------------------------------------------------- ABI decoding (returned data)
 
@@ -86,9 +115,25 @@ function addrArray(hex, head = 0) {
 
 // ----------------------------------------------------------------- reads
 
+/**
+ * One role getter of `vault`: a non-empty, word-aligned answer, or NotV2VaultError when the address has no code
+ * (empty answer) or the contract reverts on the selector. Network errors pass through unchanged.
+ */
+async function roleGet(url, vault, data, block) {
+  let r;
+  try {
+    r = await call(url, vault, data, block);
+  } catch (e) {
+    if (/revert/i.test(e && e.message) || (e && e.code === 3)) throw new NotV2VaultError(vault);
+    throw e;
+  }
+  if (typeof r !== 'string' || r.length < 66 || (r.length - 2) % 64 !== 0) throw new NotV2VaultError(vault);
+  return r;
+}
+
 /** VexV2.frozen() at `block`. */
 export async function readFrozen(url, vault, block = 'latest') {
-  return toBig(await call(url, vault, sel('frozen()'), block)) !== 0n;
+  return toBig(await roleGet(url, vault, sel('frozen()'), block)) !== 0n;
 }
 
 /**
@@ -101,7 +146,7 @@ export async function readFrozen(url, vault, block = 'latest') {
  */
 export async function readRolesV2(url, vault, { block = 'latest' } = {}) {
   const at = block === 'latest' ? await rpc(url, 'eth_blockNumber', []) : block;
-  const get = (sig, arg = '') => call(url, vault, sel(sig) + arg, at);
+  const get = (sig, arg = '') => roleGet(url, vault, sel(sig) + arg, at);
   const [b, frozenH, sentinelH, keyH, tokensH, agentsH] = await Promise.all([
     rpc(url, 'eth_getBlockByNumber', [at, false]), get('frozen()'), get('sentinel()'), get('dailyKey()'),
     get('dailyTokens()'), get('agents()'),
@@ -130,7 +175,7 @@ export async function readRolesV2(url, vault, { block = 'latest' } = {}) {
   }));
   const sentinel = lc(addrAt(sentinelH, 0));
   return {
-    block: at, time, day: time / DAY, resetsIn: DAY - (time % DAY),
+    block: at, time, day: time / DAY, resetsIn: secondsUntilReset(time),
     frozen: toBig(frozenH) !== 0n,
     sentinel: isZero(sentinel) ? null : sentinel,
     daily: { key: isZero(key) ? null : key, enabled: !isZero(key), tokens },
@@ -157,10 +202,15 @@ function checkRecipient(to, vault) {
   return a;
 }
 
-function checkLimit(left, amount, limit, spent, roles, who) {
+/** Amounts in messages: base units unless the caller passes `fmt` (e.g. formatUnits with the token's decimals). */
+const baseUnits = (v) => String(v);
+
+function checkLimit(left, amount, limit, spent, roles, who, fmt) {
   if (amount > left) {
-    throw new RoleTxError('OverLimit', `Over today's limit for ${who}: ${left} left of ${limit} (spent today ${spent}; base units). `
-      + `The limit resets at 00:00 UTC chain time, in about ${Math.ceil(Number(roles.resetsIn) / 60)} min.`,
+    const reset = roles.resetsIn ?? secondsUntilReset(roles.time);
+    throw new RoleTxError('OverLimit', `Over today's limit for ${who}: ${fmt(left)} left of ${fmt(limit)} `
+      + `(spent today ${fmt(spent)}${fmt === baseUnits ? '; base units' : ''}). The limit resets at 00:00 UTC chain time`
+      + `${reset === null ? '' : `, in ${formatDuration(Number(reset))}`}.`,
     { remaining: left, limit, spent });
   }
 }
@@ -168,9 +218,9 @@ function checkLimit(left, amount, limit, spent, roles, who) {
 /**
  * The checks of prepareRoleTx on a given roles snapshot (from readRolesV2); pure. Returns
  * { role, from, token, to, amount, calldata, remaining, remainingAfter, alreadyFrozen } or throws RoleTxError.
- * Order follows the contract's own checks.
+ * Order follows the contract's own checks. `fmt(amount)` formats amounts in messages (default: base units).
  */
-export function checkRoleTx(roles, { vault, role, from, token, to, amount }) {
+export function checkRoleTx(roles, { vault, role, from, token, to, amount, fmt = baseUnits }) {
   if (!ROLES.includes(role)) throw new TypeError(`role must be one of ${ROLES.join(', ')}`);
   const wallet = addressOr(role === 'daily' ? 'NotDailyKey' : role === 'agent' ? 'NotAgent' : 'NotSentinel', from, 'Wallet');
 
@@ -204,12 +254,17 @@ export function checkRoleTx(roles, { vault, role, from, token, to, amount }) {
     if (!t) {
       throw new RoleTxError('NoLimit', `The daily key has no limit for ${isZero(tok) ? 'ETH' : `token ${tok}`}: it can only spend the tokens the main key listed.`);
     }
-    checkLimit(t.remaining, amount, t.limit, t.spent, roles, 'the daily key');
+    checkLimit(t.remaining, amount, t.limit, t.spent, roles, 'the daily key', fmt);
     return { role, from: wallet, token: tok, to: recipient, amount, calldata: encodeDailySpend({ token: tok, to: recipient, amount }), remaining: t.remaining, remainingAfter: t.remaining - amount };
   }
 
   if (roles.time >= policy.expiry) {
     throw new RoleTxError('AgentExpired', `This agent expired at ${new Date(Number(policy.expiry) * 1000).toISOString()} (chain time). The main key can renew it.`);
+  }
+  if (policy.expiry - roles.time <= AGENT_SPEND_MARGIN) {
+    throw new RoleTxError('ExpiresSoon', `This agent expires in ${policy.expiry - roles.time} s (chain time), at `
+      + `${new Date(Number(policy.expiry) * 1000).toISOString()}. A spend sent now could land after that and revert, so it is not sent. `
+      + 'Ask the main key to renew the agent.');
   }
   if (tok !== policy.token) {
     throw new RoleTxError('WrongToken', `This agent may only spend ${isZero(policy.token) ? 'ETH' : `token ${policy.token}`}.`);
@@ -217,7 +272,7 @@ export function checkRoleTx(roles, { vault, role, from, token, to, amount }) {
   if (!policy.recipients.includes(recipient)) {
     throw new RoleTxError('RecipientNotAllowed', `${recipient} is not on this agent's recipient list. The main key sets the list.`);
   }
-  checkLimit(policy.remaining, amount, policy.dailyLimit, policy.spent, roles, 'this agent');
+  checkLimit(policy.remaining, amount, policy.dailyLimit, policy.spent, roles, 'this agent', fmt);
   return { role, from: wallet, token: tok, to: recipient, amount, calldata: encodeAgentSpend({ token: tok, to: recipient, amount }), remaining: policy.remaining, remainingAfter: policy.remaining - amount };
 }
 
@@ -230,24 +285,34 @@ async function vaultBalance(url, vault, token, block) {
 /**
  * Build a role transaction (daily: dailySpend, agent: agentSpend, sentinel: freeze) after checking it against a
  * fresh readRolesV2 snapshot and the vault's balance at the same block. `rpc` = RPC URL, `from` = the connected
- * wallet, `token` = ETH or an ERC-20 address, `amount` = BigInt base units (token/to/amount unused for 'sentinel').
- * Returns { ...checkRoleTx result, tx: {from, to: vault, data}, roles, recheck }. The UI calls `recheck()` right
- * before sending: it reads the chain again and resolves to a fresh result, or throws RoleTxError.
+ * wallet, `token` = ETH or an ERC-20 address, `amount` = BigInt base units (token/to/amount unused for 'sentinel'),
+ * `fmt` = optional amount formatter for messages (with the token's decimals; default base units).
+ * Returns { ...checkRoleTx result, tx: {from, to: vault, data}, roles, recheck }. The UI calls
+ * `recheck({ from: <the wallet's account now> })` right before sending: it throws RoleTxError('WrongWallet') when
+ * that account is not the one the transaction was prepared for, then reads the chain again and throws RoleTxError
+ * only if the transaction would now fail; otherwise it resolves to a fresh result (send that one's `tx`).
  */
-export async function prepareRoleTx({ rpc: url, vault, role, from, token, to, amount }) {
+export async function prepareRoleTx({ rpc: url, vault, role, from, token, to, amount, fmt = baseUnits }) {
   const v = lc(parseAddress(vault, 'Vault'));
   const roles = await readRolesV2(url, v);
-  const r = checkRoleTx(roles, { vault: v, role, from, token, to, amount });
+  const r = checkRoleTx(roles, { vault: v, role, from, token, to, amount, fmt });
   if (role !== 'sentinel') {
     const bal = await vaultBalance(url, v, r.token, roles.block);
     if (bal < r.amount) {
-      throw new RoleTxError('InsufficientBalance', `The vault holds ${bal} of this token (base units), less than ${r.amount}.`, { balance: bal });
+      throw new RoleTxError('InsufficientBalance', `The vault holds ${fmt(bal)} of this token${fmt === baseUnits ? ' (base units)' : ''}, `
+        + `less than ${fmt(r.amount)}.`, { balance: bal });
     }
   }
   return {
     ...r, roles,
     tx: { from: r.from, to: v, data: r.calldata },
-    recheck: () => prepareRoleTx({ rpc: url, vault: v, role, from, token, to, amount }),
+    recheck: async ({ from: now } = {}) => {
+      if (now !== undefined && lc(now) !== r.from) {
+        throw new RoleTxError('WrongWallet', `The wallet's account is now ${now ? lc(now) : 'none'}, not ${r.from}, which this `
+          + 'transaction was prepared for. Not sending. Switch back to that account, or check again.');
+      }
+      return prepareRoleTx({ rpc: url, vault: v, role, from, token, to, amount, fmt });
+    },
   };
 }
 

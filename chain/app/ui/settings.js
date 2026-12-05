@@ -6,6 +6,7 @@ import { keyId } from '../lib/vault.js';
 import { KIND_V2 } from '../lib/abi.js';
 import { parseGuardianSet, guardiansEnabled, shortHash, sourceLabel } from '../lib/v2view.js';
 import { state, emit, h, cs, errText, stepBox, progressBar, deriveInWorker, waitClick } from './core.js';
+import { renderRoleSettings } from './roles-settings.js';
 import {
   LABEL, ECDSA_NOTE, CLEARS_PENDING, isV2, v2Session, readV2Info, pendingStatus, sealStep, saveMainKit, saveRecoveryKit,
   registerStep, runActionV2,
@@ -124,6 +125,7 @@ export function renderSettings(root, ctx) {
   section('RECOVERY', 'Replace the recovery key', `A new recovery kit is made and downloaded first; then the vault switches to it. ${CLEARS_PENDING}`, 'Replace recovery key', replaceRecovery);
   section('MAIN KEY', 'Rotate the main key', `A new main kit is made and downloaded first, the new key is registered (one-time, about 13.9M gas), then the vault switches to it. ${CLEARS_PENDING}`, 'Rotate main key', rotateMain);
   root.append(flow);
+  renderRoleSettings(root, ctx);
 }
 
 /** Cancel recovery (from the banner): one main-key action, CancelRecovery. */
