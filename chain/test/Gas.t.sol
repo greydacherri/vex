@@ -8,8 +8,14 @@ import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
-/// @notice Measures gas per action kind (and factory create) and writes gas/actions.txt, one `name value` per line.
-/// The docs gas table is rendered from that file (scripts/render-proof.mjs).
+/// @notice Measures gas per action kind and factory create. Each action is its own test function, so each runs as
+/// its own transaction with cold access lists (no warm state shared between kinds).
+///
+/// For every action two figures are written to gas/actions/<name>.txt, one `name value` per line:
+///   <name>_exec  gasleft() delta around the call: execution gas only. Excludes the 21,000 base cost and calldata.
+///   <name>_tx    _exec + 21,000 + calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data.
+///                An estimate of the full gas of a transaction sending that call; no access-list or refund effects.
+/// The docs gas table is rendered from these files (scripts/render-proof.mjs).
 contract GasTest is Test {
     bytes32 constant SEED = keccak256("qvault gas seed");
     bytes32 constant SEED2 = keccak256("qvault gas seed 2");
@@ -22,55 +28,64 @@ contract GasTest is Test {
     function setUp() public {
         vm.chainId(46630);
         factory = new QVaultFactory(new WotsMerkleVerifier());
-        uint32[] memory leaves = new uint32[](4);
-        (leaves[0], leaves[1], leaves[2], leaves[3]) = (0, 1, 2, 3);
+        uint32[] memory leaves = new uint32[](1);
         tree = new SparseWotsTree(SEED, leaves);
         vault = QVault(payable(factory.create(tree.pubSeed(), tree.root())));
         vm.deal(address(vault), 10 ether);
     }
 
-    function _measure(uint32 leaf, uint8 kind, bytes memory params) internal returns (uint256 used) {
-        bytes memory sig = tree.signLeaf(leaf, vault.digest(kind, params));
-        uint256 g = gasleft();
-        vault.execute(kind, params, sig);
-        used = g - gasleft();
+    function _calldataGas(bytes memory data) internal pure returns (uint256 g) {
+        for (uint256 i = 0; i < data.length; i++) {
+            g += data[i] == 0 ? 4 : 16;
+        }
     }
 
-    function test_writeActionGas() public {
+    function _record(string memory name, uint256 execGas, bytes memory callData) internal {
+        string memory out = string.concat(
+            name, "_exec ", vm.toString(execGas), "\n", name, "_tx ", vm.toString(execGas + 21000 + _calldataGas(callData)), "\n"
+        );
+        vm.writeFile(string.concat("./gas/actions/", name, ".txt"), out);
+    }
+
+    function _run(QVault v, SparseWotsTree t, string memory name, uint8 kind, bytes memory params) internal {
+        bytes memory sig = t.signLeaf(0, v.digest(kind, params));
+        bytes memory cd = abi.encodeCall(QVault.execute, (kind, params, sig));
+        uint256 g = gasleft();
+        v.execute(kind, params, sig);
+        _record(name, g - gasleft(), cd);
+    }
+
+    function test_gasFactoryCreate() public {
+        bytes32 ps = keccak256("gas ps");
+        bytes32 rt = keccak256("gas root");
+        bytes memory cd = abi.encodeCall(QVaultFactory.create, (ps, rt));
+        uint256 g = gasleft();
+        factory.create(ps, rt);
+        _record("factory_create", g - gasleft(), cd);
+    }
+
+    function test_gasTransferETH() public {
+        _run(vault, tree, "execute_TransferETH", 0, abi.encode(alice, 1 ether));
+    }
+
+    function test_gasTransferERC20() public {
         MockERC20 token = new MockERC20();
         token.mint(address(vault), 100e18);
+        _run(vault, tree, "execute_TransferERC20", 1, abi.encode(address(token), alice, 1e18));
+    }
+
+    function test_gasRotateKey() public {
         uint32[] memory one = new uint32[](1);
         SparseWotsTree next = new SparseWotsTree(SEED2, one);
+        _run(vault, tree, "execute_RotateKey", 2, abi.encode(next.pubSeed(), next.root()));
+    }
 
-        uint256 g = gasleft();
-        factory.create(keccak256("gas ps"), keccak256("gas root"));
-        uint256 create = g - gasleft();
-
-        uint256 eth = _measure(0, 0, abi.encode(alice, 1 ether));
-        uint256 erc = _measure(1, 1, abi.encode(address(token), alice, 1e18));
-        uint256 rot = _measure(2, 2, abi.encode(next.pubSeed(), next.root()));
-
-        // Migrate is measured on a second vault (own key) so the rotation above does not interfere.
-        SparseWotsTree t2 = new SparseWotsTree(keccak256("gas seed 3"), one);
-        QVault v2 = QVault(payable(factory.create(t2.pubSeed(), t2.root())));
-        vm.deal(address(v2), 10 ether);
-        token.mint(address(v2), 100e18);
+    function test_gasMigrate() public {
+        MockERC20 token = new MockERC20();
+        token.mint(address(vault), 100e18);
         address newVault = factory.create(keccak256("new ps"), keccak256("new root"));
         address[] memory tokens = new address[](1);
         tokens[0] = address(token);
-        bytes memory mp = abi.encode(newVault, tokens);
-        bytes memory msig = t2.signLeaf(0, v2.digest(3, mp));
-        g = gasleft();
-        v2.execute(3, mp, msig);
-        uint256 mig = g - gasleft();
-
-        string memory out = string.concat(
-            "factory_create ", vm.toString(create), "\n",
-            "execute_TransferETH ", vm.toString(eth), "\n",
-            "execute_TransferERC20 ", vm.toString(erc), "\n",
-            "execute_RotateKey ", vm.toString(rot), "\n",
-            "execute_Migrate_ETH_and_1_token ", vm.toString(mig), "\n"
-        );
-        vm.writeFile("./gas/actions.txt", out);
+        _run(vault, tree, "execute_Migrate_ETH_and_1_token", 3, abi.encode(newVault, tokens));
     }
 }

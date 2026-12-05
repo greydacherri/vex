@@ -26,23 +26,28 @@ export const PROOF = {
   "gas": [
     {
       "label": "Factory create (new vault)",
-      "gas": "1055213"
+      "exec": "1055279",
+      "tx": "1077367"
     },
     {
       "label": "execute TransferETH",
-      "gas": "280692"
+      "exec": "265768",
+      "tx": "327352"
     },
     {
       "label": "execute TransferERC20",
-      "gas": "243935"
+      "exec": "275961",
+      "tx": "337889"
     },
     {
       "label": "execute RotateKey",
-      "gas": "256326"
+      "exec": "292791",
+      "tx": "355071"
     },
     {
       "label": "execute Migrate (ETH + 1 token)",
-      "gas": "295208"
+      "exec": "288847",
+      "tx": "351095"
     }
   ],
   "verifierVerifyMedian": "107546",

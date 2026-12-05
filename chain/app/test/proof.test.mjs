@@ -21,8 +21,11 @@ test('every deployment file and gas figure appears in the rendered docs', async 
     assert.equal(n.factory, d.factory);
     assert.equal(n.verifierCodeHash, d.verifierCodeHash);
   }
-  const actions = readFileSync(new URL('../../gas/actions.txt', import.meta.url), 'utf8').trim().split('\n').map((l) => l.split(' ')[1]);
-  assert.deepEqual(PROOF.gas.map((g) => g.gas), actions);
+  const adir = new URL('../../gas/actions/', import.meta.url);
+  const kv = Object.fromEntries(readdirSync(adir).flatMap((f) => readFileSync(new URL(f, adir), 'utf8').trim().split('\n').map((l) => l.split(' '))));
+  assert.deepEqual(PROOF.gas.map((g) => [g.exec, g.tx]), [
+    'factory_create', 'execute_TransferETH', 'execute_TransferERC20', 'execute_RotateKey', 'execute_Migrate_ETH_and_1_token',
+  ].map((k) => [kv[`${k}_exec`], kv[`${k}_tx`]]));
   assert.equal(PROOF.label, LABEL);
 });
 
@@ -39,11 +42,13 @@ test('undeployed testnets are labelled not deployed and the contracts carry the 
   }
 });
 
-test('docs make no token, price, presale or mainnet-deployment claims', () => {
+test('docs make no token, price, quantum-proof, audited or mainnet claims', () => {
   const docs = [new URL('../../../README.md', import.meta.url), new URL('../../README.md', import.meta.url), new URL('../ui/docs.js', import.meta.url)];
   for (const u of docs) {
     const t = readFileSync(u, 'utf8');
     const chainPart = u.pathname.endsWith('/README.md') && !u.pathname.includes('/chain/') ? t.slice(t.indexOf('QVAULT Chain (testnet)')) : t;
-    assert.doesNotMatch(chainPart, /x402|airdrop|\bAPY\b|price target/i, u.pathname);
+    assert.doesNotMatch(chainPart, /x402|airdrop|\bAPY\b|price target|quantum[- ]proof|(?<!not )(?<!un)\baudited\b/i, u.pathname);
+    assert.doesNotMatch(chainPart.replace(/read-only mainnet RPCs/g, ''), /mainnet/i, u.pathname);
+    assert.doesNotMatch(chainPart.replace(/no presale|nothing to buy/gi, ''), /\bpresale\b/i, u.pathname);
   }
 });

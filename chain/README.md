@@ -2,14 +2,14 @@
 
 Experimental · not audited · testnet only.
 
-A hash-based, post-quantum vault for EVM testnets. A vault holds ETH and ERC-20 tokens and releases them only against a one-time hash-based signature (Winternitz w=16 over a height-10 Merkle tree, keccak256 throughout, 1024 one-time leaves). There is no admin, owner, proxy or upgrade function, and a vault's verifier is fixed when it is created. Keys are generated in the browser and nothing secret is sent anywhere.
+A vault for EVM testnets whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA. It holds ETH and ERC-20 tokens and releases them only against such a signature (w=16, height 10, keccak256 throughout, 1024 one-time leaves). There is no admin, owner, proxy or upgrade function, and a vault's verifier is fixed when it is created. Keys are generated in the browser. No server, no analytics; the seed and kit password stay in the browser. Experimental, not audited, and not a claim of quantum safety.
 
 Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532).
 
 ## Layout
 
 - `src/`: `QVault`, `QVaultFactory`, the `IPQVerifier` interface and `WotsMerkleVerifier`.
-- `test/`: Foundry tests (unit, fuzz, invariant, cross-implementation vectors) and `Gas.t.sol`, which writes `gas/actions.txt`.
+- `test/`: Foundry tests (unit, fuzz, invariant, cross-implementation vectors) and `Gas.t.sol`, which writes `gas/actions/*.txt` (one cold-state test per action).
 - `app/`: the static web app (no build step, no server, no analytics). Tests in `app/test/`, end-to-end flow in `app/e2e/flow.mjs`.
 - `script/`: `Deploy.s.sol` and the owner's deploy steps in `script/README.md`.
 - `deployments/<chainId>.json`: addresses and code hashes written by the deploy script.
@@ -47,7 +47,7 @@ Pass the key through the environment only; never write it to a file.
 node chain/app/serve.mjs
 ```
 
-Then open the printed local address. The page sets a strict content security policy: scripts are local files only and requests go only to the supported RPC and explorer endpoints.
+Then open the printed local address. The page sets a strict content security policy: scripts are local files only, and requests may go only to the configured testnet RPCs (Robinhood Chain Testnet, Base Sepolia, local anvil), the read-only mainnet RPCs and mempool.space used by the Scan tab, which only reads whether an address has exposed its public key.
 
 ## Proof
 
@@ -77,16 +77,16 @@ Built from commit `1a07249`. Anvil deploys from the default dev account are dete
 
 #### Gas
 
-| Action | Gas |
-|---|---|
-| Factory `create` (new vault) | 1,055,213 |
-| `execute` TransferETH | 280,692 |
-| `execute` TransferERC20 | 243,935 |
-| `execute` RotateKey | 256,326 |
-| `execute` Migrate (ETH + 1 token) | 295,208 |
-| Verifier `verify` alone (median, `gas/verifier.txt`) | 107,546 |
+| Action | Execution gas | Approx. full transaction gas |
+|---|---|---|
+| Factory `create` (new vault) | 1,055,279 | 1,077,367 |
+| `execute` TransferETH | 265,768 | 327,352 |
+| `execute` TransferERC20 | 275,961 | 337,889 |
+| `execute` RotateKey | 292,791 | 355,071 |
+| `execute` Migrate (ETH + 1 token) | 288,847 | 351,095 |
+| Verifier `verify` alone (median, `gas/verifier.txt`) | 107,546 | n/a |
 
-Per-action gas is measured with `gasleft()` around each call in `test/Gas.t.sol` (output `gas/actions.txt`) on a local EVM. Contract deployment cost and size come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
+Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*.txt`), so every figure starts from cold state on a local EVM. **Execution gas** is a `gasleft()` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an `execute` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
 
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|

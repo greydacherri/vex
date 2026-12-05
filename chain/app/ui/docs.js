@@ -10,7 +10,7 @@ const row = (k, v) => [h('dt', { text: k }), h('dd', { class: 'mono', text: v })
 export function renderDocs(root) {
   root.append(h('h2', { text: 'Docs' }),
     note('warn', PROOF.label.charAt(0).toUpperCase() + PROOF.label.slice(1) + '.'),
-    h('p', { class: 'lead', text: 'A vault releases ETH and ERC-20 tokens only against a one-time hash-based signature (Winternitz w=16, height-10 Merkle tree, keccak256, 1024 one-time leaves). No admin, owner, proxy or upgrade function; the verifier is fixed at creation.' }));
+    h('p', { class: 'lead', text: 'A vault whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree, w=16, height 10, keccak256, 1024 one-time leaves), designed to resist quantum attacks on ECDSA. It releases ETH and ERC-20 tokens only against such a signature. No admin, owner, proxy or upgrade function; the verifier is fixed at creation.' }));
 
   const dep = stepBox('DEPLOYMENTS', 'Contracts and code hashes', 'Code hash is keccak256 of the deployed runtime code. Compare it with what you see on a block explorer.');
   for (const n of PROOF.networks) {
@@ -25,8 +25,8 @@ export function renderDocs(root) {
       ...row('Verifier', n.verifier), ...row('Verifier code hash', n.verifierCodeHash),
       ...row('Built from commit', n.commit))));
   }
-  const gas = stepBox('GAS', 'Gas per action', 'Measured with gasleft() around each call in test/Gas.t.sol on a local EVM. Real testnet costs can differ (for example L2 data fees).');
-  const dl = h('dl', {}, ...PROOF.gas.flatMap((g) => row(g.label, fmt(g.gas))), ...row('Verifier verify alone (median)', fmt(PROOF.verifierVerifyMedian)));
+  const gas = stepBox('GAS', 'Gas per action', 'Each action is measured in its own cold-state test (test/Gas.t.sol) on a local EVM. Execution gas is a gasleft() delta and excludes the 21,000 base cost and calldata. Approx. full transaction gas adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte). Real testnet costs can differ (for example L2 data fees).');
+  const dl = h('dl', {}, ...PROOF.gas.flatMap((g) => row(g.label, `${fmt(g.exec)} execution, ${fmt(g.tx)} approx. full transaction`)), ...row('Verifier verify alone (median)', fmt(PROOF.verifierVerifyMedian)));
   gas.body.append(h('div', { class: 'confirm' }, dl));
   const dc = h('dl', {}, ...Object.entries(PROOF.deployCost).flatMap(([k, v]) => row(`${k} deployment`, `${fmt(v.cost)} gas, ${fmt(v.size)} bytes`)));
   gas.body.append(h('h3', { text: 'Deployment cost and size' }), h('div', { class: 'confirm' }, dc));

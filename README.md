@@ -1,6 +1,6 @@
 # QVAULT Chain (testnet)
 
-A separate project in `chain/`: a hash-based post-quantum vault contract for EVM testnets, with a static web app. It does not change the offline page above. There is no token, no presale and nothing to buy. Experimental · not audited · testnet only.
+A separate project in `chain/`: a vault contract for EVM testnets whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA, with a static web app. It does not change the offline page above. There is no token, no presale and nothing to buy. Experimental · not audited · testnet only.
 
 Details, layout and how to run everything are in [chain/README.md](chain/README.md). Quick start:
 
@@ -34,16 +34,16 @@ Built from commit `1a07249`. Anvil deploys from the default dev account are dete
 
 #### Gas
 
-| Action | Gas |
-|---|---|
-| Factory `create` (new vault) | 1,055,213 |
-| `execute` TransferETH | 280,692 |
-| `execute` TransferERC20 | 243,935 |
-| `execute` RotateKey | 256,326 |
-| `execute` Migrate (ETH + 1 token) | 295,208 |
-| Verifier `verify` alone (median, `chain/gas/verifier.txt`) | 107,546 |
+| Action | Execution gas | Approx. full transaction gas |
+|---|---|---|
+| Factory `create` (new vault) | 1,055,279 | 1,077,367 |
+| `execute` TransferETH | 265,768 | 327,352 |
+| `execute` TransferERC20 | 275,961 | 337,889 |
+| `execute` RotateKey | 292,791 | 355,071 |
+| `execute` Migrate (ETH + 1 token) | 288,847 | 351,095 |
+| Verifier `verify` alone (median, `chain/gas/verifier.txt`) | 107,546 | n/a |
 
-Per-action gas is measured with `gasleft()` around each call in `chain/test/Gas.t.sol` (output `chain/gas/actions.txt`) on a local EVM. Contract deployment cost and size come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
+Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/gas/actions/*.txt`), so every figure starts from cold state on a local EVM. **Execution gas** is a `gasleft()` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an `execute` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
 
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|

@@ -2,7 +2,7 @@
 //   - README.md (repo root)          between <!-- proof:start --> and <!-- proof:end -->
 //   - chain/README.md                between the same markers
 //   - chain/app/proof.js             generated module read by the app's Docs tab
-// Sources: chain/deployments/*.json, chain/gas/actions.txt, chain/gas/vault.txt, chain/gas/verifier.txt.
+// Sources: chain/deployments/*.json, chain/gas/actions/*.txt, chain/gas/vault.txt, chain/gas/verifier.txt.
 // Nothing is typed by hand. After a testnet deploy writes deployments/<chainId>.json, run:
 //   node chain/scripts/render-proof.mjs
 // `--check` exits 1 if any rendered file is out of date (the node test does the same).
@@ -45,11 +45,14 @@ function loadDeployments() {
 
 function loadActions() {
   const m = new Map();
-  for (const line of read(at(CHAIN_DIR, 'gas/actions.txt')).split('\n')) {
-    if (!line.trim()) continue;
-    const [k, v] = line.trim().split(/\s+/);
-    if (!/^\d+$/.test(v)) throw new Error(`bad gas line: ${line}`);
-    m.set(k, v);
+  const dir = at(CHAIN_DIR, 'gas/actions/');
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.txt')).sort()) {
+    for (const line of read(at(dir, f)).split('\n')) {
+      if (!line.trim()) continue;
+      const [k, v] = line.trim().split(/\s+/);
+      if (!/^\d+$/.test(v)) throw new Error(`bad gas line: ${line}`);
+      m.set(k, v);
+    }
   }
   return m;
 }
@@ -84,8 +87,8 @@ export function collect() {
     if (!NETWORKS.some((n) => n.chainId === id)) nets.push({ chainId: id, name: `Chain ${id}`, local: false, deployed: true, deployment: d });
   }
   const gas = GAS_ROWS.map(([key, label]) => {
-    if (!actions.has(key)) throw new Error(`gas/actions.txt is missing ${key}`);
-    return { label: label.replace(/`/g, ''), mdLabel: label, gas: actions.get(key) };
+    for (const k of [`${key}_exec`, `${key}_tx`]) if (!actions.has(k)) throw new Error(`gas/actions/ is missing ${k}`);
+    return { label: label.replace(/`/g, ''), mdLabel: label, exec: actions.get(`${key}_exec`), tx: actions.get(`${key}_tx`) };
   });
   const verifierVerify = fnMedian(verTxt, 'WotsMerkleVerifier', 'verify');
   const deployCost = {
@@ -115,10 +118,10 @@ function markdown(c, prefix) {
     L.push(`Built from commit \`${d.commit}\`.${n.local ? ' Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.' : ''}`, '');
   }
   L.push('#### Gas', '');
-  L.push('| Action | Gas |', '|---|---|');
-  for (const g of c.gas) L.push(`| ${g.mdLabel} | ${fmt(g.gas)} |`);
-  L.push(`| Verifier \`verify\` alone (median, \`${prefix}gas/verifier.txt\`) | ${fmt(c.verifierVerify)} |`, '');
-  L.push(`Per-action gas is measured with \`gasleft()\` around each call in \`${prefix}test/Gas.t.sol\` (output \`${prefix}gas/actions.txt\`) on a local EVM. Contract deployment cost and size come from \`forge test --gas-report\` (\`${prefix}gas/vault.txt\`, \`${prefix}gas/verifier.txt\`):`, '');
+  L.push('| Action | Execution gas | Approx. full transaction gas |', '|---|---|---|');
+  for (const g of c.gas) L.push(`| ${g.mdLabel} | ${fmt(g.exec)} | ${fmt(g.tx)} |`);
+  L.push(`| Verifier \`verify\` alone (median, \`${prefix}gas/verifier.txt\`) | ${fmt(c.verifierVerify)} | n/a |`, '');
+  L.push(`Each action is measured in its own test (\`${prefix}test/Gas.t.sol\`, output \`${prefix}gas/actions/*.txt\`), so every figure starts from cold state on a local EVM. **Execution gas** is a \`gasleft()\` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an \`execute\` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from \`forge test --gas-report\` (\`${prefix}gas/vault.txt\`, \`${prefix}gas/verifier.txt\`):`, '');
   L.push('| Contract | Deployment gas | Size (bytes) |', '|---|---|---|');
   for (const [name, r] of Object.entries(c.deployCost)) L.push(`| ${name} | ${fmt(r.cost)} | ${fmt(r.size)} |`);
   L.push('', 'Real testnet costs can differ (for example L2 data fees).');
@@ -132,7 +135,7 @@ function proofModule(c) {
       chainId: n.chainId, name: n.name, deployed: n.deployed,
       ...(n.deployed ? { factory: n.deployment.factory, factoryCodeHash: n.deployment.factoryCodeHash, verifier: n.deployment.verifier, verifierCodeHash: n.deployment.verifierCodeHash, commit: n.deployment.commit } : {}),
     })),
-    gas: c.gas.map((g) => ({ label: g.label, gas: g.gas })),
+    gas: c.gas.map((g) => ({ label: g.label, exec: g.exec, tx: g.tx })),
     verifierVerifyMedian: c.verifierVerify,
     deployCost: c.deployCost,
   };
