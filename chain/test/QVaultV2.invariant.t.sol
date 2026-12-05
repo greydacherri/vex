@@ -10,38 +10,49 @@ import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
 import {MlDsaFixtures} from "./utils/MlDsaFixtures.sol";
 
 /// @notice Drives QVaultV2's recovery state machine with random sequences of: recovery-key proposals (fresh leaves,
-/// reused leaves, forged signatures), guardian approvals (real guardians and an outsider, random targets), finalize,
-/// time warps, and main-key actions (valid spends, cancels and rotations from test/vectors/v2-invariant-fixtures.json,
-/// plus spends that must fail: wrong key, tampered, wrong nonce, altered params).
+/// reused leaves, forged signatures), guardian approvals (current and former guardians and an outsider, random
+/// targets), finalize, time warps, and main-key actions from test/vectors/v2-invariant-fixtures.json (valid spends,
+/// cancels, rotations, SetGuardians and SetRecovery, at any time, including while a proposal is pending), plus spends
+/// that must fail (wrong key, tampered, wrong nonce, altered params, truncated).
 ///
 /// The handler keeps its own model and counts every disagreement in `violations`:
 ///   - the main key may change only through a successful RotateMain (to the signed target) or a successful
 ///     finalizeRecovery at least RECOVERY_DELAY after the proposal the handler saw being created;
-///   - a proposal may only be created by a valid recovery signature with an unused leaf, or by the second distinct
-///     current guardian approving the same key since the last cancel / finalize; never while one is pending;
+///   - a proposal may only be created by a valid recovery signature of the current recovery key with a leaf unused
+///     in the current recovery epoch, or by the second distinct current guardian approving the same key since the
+///     last RotateMain / SetRecovery / SetGuardians / cancel / finalize; never while one is pending;
+///   - RotateMain, SetRecovery, SetGuardians and CancelRecovery leave nothing pending (checked after every call);
+///   - liveness: with a proposal pending and block.timestamp >= eta, finalize succeeds;
 ///   - ETH leaves the vault only through a successful valid main-key spend.
 contract RecoveryHandler is Test, MlDsaFixtures {
     uint256 public constant DELAY = 48 hours;
-    uint256 public constant REAL_LEAVES = 12;
     address public constant OUTSIDER = address(0xBAD);
     bytes32 public constant WRONG_SEED = keccak256("invariant attacker recovery seed");
+    uint256 internal constant SPEND = 0;
+    uint256 internal constant CANCEL = 1;
+    uint256 internal constant ROTATE = 2;
+    uint256 internal constant SET_GUARDIANS = 3;
+    uint256 internal constant SET_RECOVERY = 4;
+    uint256 internal constant ACTIONS = 5;
 
     QVaultV2 public immutable vault;
     MlDsa65Verifier public immutable ml;
-    SparseWotsTree public immutable rec;
     WotsSigner public immutable forger;
 
     // Main keys (fixture order main, next, third) and the targets proposals pick from.
     bytes32[3] public keyHash;
     bytes[3] internal pk;
     bytes32[5] public targets; // main, next, third, unregistered, zero
-    address[4] public approvers; // G1, G2, G3, OUTSIDER
+    address[5] public approvers; // G1, G2, G3, G4, OUTSIDER
 
-    // Fixture signatures: sigs[key][nonce][action], action 0 spend, 1 cancel, 2 rotate.
+    // Fixture signatures: sigs[key][nonce][action].
     uint256 public immutable nonces;
     mapping(uint256 => mapping(uint256 => mapping(uint256 => bytes))) internal sigs;
     mapping(uint256 => mapping(uint256 => mapping(uint256 => bytes))) internal fparams;
     uint256 public immutable spendAmount;
+    // Recovery trees: recTrees[0] is the vault's initial key, recTrees[n + 1] the key SetRecovery installs at nonce n.
+    SparseWotsTree[] public recTrees;
+    uint256[] public recRealLeaves; // leaves 0 .. recRealLeaves[i] - 1 of recTrees[i] can sign
 
     // Model.
     bytes32 public ghostMain;
@@ -50,9 +61,11 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     uint256 public ghostProposedAt;
     uint256 public ghostDeposits;
     uint256 public ghostSpent;
-    uint256 public modelEpoch; // bumped on every successful cancel / finalize
-    mapping(uint256 => mapping(bytes32 => uint256)) public modelApprovals;
-    mapping(uint256 => bool) public modelLeafUsed;
+    uint256 public modelEpoch; // approval epoch: bumped on every successful clear / finalize
+    mapping(uint256 => mapping(bytes32 => uint256)) public modelApprovals; // bit = approver id
+    address[3] public modelGuardians;
+    uint256 public modelRecTree; // index into recTrees
+    mapping(uint256 => mapping(uint256 => bool)) public modelLeafUsed; // recovery tree index => leaf => used
     uint256 public violations;
 
     // Coverage counters.
@@ -60,32 +73,38 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     uint256 public proposed;
     uint256 public guardianProposed;
     uint256 public finalized;
+    uint256 public finalizedAtOrAfterEta; // liveness: every due finalize attempt that succeeded
     uint256 public cancelled;
     uint256 public rotated;
+    uint256 public guardiansSet;
+    uint256 public recoverySet;
+    uint256 public clearedWhilePending; // RotateMain / SetGuardians / SetRecovery that killed a proposal
     uint256 public spent;
     uint256 public tooEarly;
 
-    constructor(QVaultV2 v, MlDsa65Verifier m, SparseWotsTree r, bytes32[5] memory t, bytes[3] memory pks) {
+    constructor(QVaultV2 v, MlDsa65Verifier m, SparseWotsTree rec0, bytes32[5] memory t, bytes[3] memory pks) {
         vault = v;
         ml = m;
-        rec = r;
         forger = new WotsSigner();
         targets = t;
         for (uint256 i; i < 3; ++i) {
             keyHash[i] = t[i];
             pk[i] = pks[i];
+            modelGuardians[i] = v.guardians(i);
         }
-        approvers = [FIX_G1, FIX_G2, FIX_G3, OUTSIDER];
+        approvers = [FIX_G1, FIX_G2, FIX_G3, FIX_G4, OUTSIDER];
         ghostMain = v.mainKeyHash();
+        recTrees.push(rec0);
+        recRealLeaves.push(12);
 
         string memory j = vm.readFile(INV_FIXTURES);
         nonces = vm.parseJsonUint(j, ".nonces");
         spendAmount = vm.parseJsonUint(j, ".spend");
         string[3] memory names = ["main", "next", "third"];
-        string[3] memory acts = ["_spend_n", "_cancel_n", "_rotate_n"];
+        string[5] memory acts = ["_spend_n", "_cancel_n", "_rotate_n", "_setguardians_n", "_setrecovery_n"];
         for (uint256 k; k < 3; ++k) {
             for (uint256 n; n < nonces; ++n) {
-                for (uint256 a; a < 3; ++a) {
+                for (uint256 a; a < ACTIONS; ++a) {
                     FixtureCase memory c = _caseFrom(j, string.concat(names[k], acts[a], vm.toString(n)));
                     require(c.nonce == n && keccak256(bytes(c.key)) == keccak256(bytes(names[k])), "fixture layout");
                     require(c.digest == _specDigest(n, c.kind, c.params), "fixture digest drift");
@@ -93,6 +112,20 @@ contract RecoveryHandler is Test, MlDsaFixtures {
                     fparams[k][n][a] = c.params;
                 }
             }
+        }
+        for (uint256 n; n < nonces; ++n) {
+            string memory p = string.concat(".recoveryKeys.inv_rec_n", vm.toString(n));
+            uint256[] memory leaves = vm.parseJsonUintArray(j, string.concat(p, ".realLeaves"));
+            uint32[] memory real = new uint32[](leaves.length);
+            for (uint256 i; i < leaves.length; ++i) {
+                require(leaves[i] == i, "real leaves are 0..k-1");
+                real[i] = uint32(leaves[i]);
+            }
+            SparseWotsTree tree = new SparseWotsTree(vm.parseJsonBytes32(j, string.concat(p, ".seed")), real);
+            require(tree.pubSeed() == vm.parseJsonBytes32(j, string.concat(p, ".pubSeed")), "inv rec pubSeed drift");
+            require(tree.root() == vm.parseJsonBytes32(j, string.concat(p, ".root")), "inv rec root drift");
+            recTrees.push(tree);
+            recRealLeaves.push(leaves.length);
         }
     }
 
@@ -110,11 +143,21 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     }
 
     function _keyIndex(bytes32 h) internal view returns (bool found, uint256 idx) {
-        for (uint256 i; i < 3; ++i) if (keyHash[i] == h) return (true, i);
+        for (uint256 i; i < 3; ++i) {
+            if (keyHash[i] == h) return (true, i);
+        }
     }
 
     function _validTarget(bytes32 h) internal view returns (bool) {
         return h != bytes32(0) && ml.isRegistered(h) && h != ghostMain;
+    }
+
+    function _isModelGuardian(address a) internal view returns (bool) {
+        if (a == address(0)) return false;
+        for (uint256 i; i < 3; ++i) {
+            if (modelGuardians[i] == a) return true;
+        }
+        return false;
     }
 
     function _vaultPending() internal view returns (bool has, bytes32 h, uint64 eta, uint8 source) {
@@ -123,10 +166,12 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     }
 
     function _popcount(uint256 x) internal pure returns (uint256 c) {
-        for (; x != 0; x &= x - 1) ++c;
+        for (; x != 0; x &= x - 1) {
+            ++c;
+        }
     }
 
-    /// @dev After every call: the vault's main key must equal the model's.
+    /// @dev After every call: the vault's main key and pending proposal must equal the model's.
     modifier checked() {
         calls++;
         _;
@@ -162,14 +207,17 @@ contract RecoveryHandler is Test, MlDsaFixtures {
         vm.warp(block.timestamp + bound(secs, 0, 72 hours));
     }
 
-    /// @dev Recovery-key proposal with a genuine signature: leaf in [0, REAL_LEAVES) (reuse happens).
-    function propose(uint8 targetSeed, uint8 leafSeed) external checked {
+    /// @dev Recovery-key proposal with a genuine signature of the current or a former recovery key; the leaf is one
+    /// of that tree's real leaves (so reuse happens).
+    function propose(uint8 targetSeed, uint8 leafSeed, uint8 treeSeed) external checked {
         bytes32 h = targets[targetSeed % 5];
-        uint32 leaf = uint32(leafSeed % REAL_LEAVES);
-        bytes memory sig = rec.signLeaf(leaf, _specRecoveryDigest(vault.recoveryNonce(), h));
+        // Mostly the current key; sometimes a former one (must fail) or, rarely, a future one (must fail).
+        uint256 tree = treeSeed % 8 < 6 ? modelRecTree : uint256(treeSeed) % recTrees.length;
+        uint32 leaf = uint32(leafSeed % recRealLeaves[tree]);
+        bytes memory sig = recTrees[tree].signLeaf(leaf, _specRecoveryDigest(vault.recoveryNonce(), h));
         try vault.proposeRecovery(h, sig) {
-            if (ghostPending || modelLeafUsed[leaf] || !_validTarget(h)) violations++;
-            modelLeafUsed[leaf] = true;
+            if (ghostPending || tree != modelRecTree || modelLeafUsed[tree][leaf] || !_validTarget(h)) violations++;
+            modelLeafUsed[tree][leaf] = true;
             proposed++;
             _proposalCreated(h);
         } catch {}
@@ -182,8 +230,12 @@ contract RecoveryHandler is Test, MlDsaFixtures {
         if (shaped) {
             bytes32[67] memory chains;
             bytes32[10] memory path;
-            for (uint256 i; i < 67; ++i) chains[i] = keccak256(abi.encode(junk, i));
-            for (uint256 i; i < 10; ++i) path[i] = keccak256(abi.encode(junk, "p", i));
+            for (uint256 i; i < 67; ++i) {
+                chains[i] = keccak256(abi.encode(junk, i));
+            }
+            for (uint256 i; i < 10; ++i) {
+                path[i] = keccak256(abi.encode(junk, "p", i));
+            }
             sig = abi.encode(uint32(uint256(junk) % 1024), chains, path);
         } else {
             (,, sig) = forger.signSynthetic(WRONG_SEED, uint32(uint256(junk) % 1024), vault.recoveryDigest(h));
@@ -194,14 +246,15 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     }
 
     function approve(uint8 whoSeed, uint8 targetSeed) external checked {
-        uint256 who = whoSeed % 4;
+        uint256 who = whoSeed % 5;
+        address a = approvers[who];
         // Mostly a registered key (so approvals can meet), sometimes unregistered or zero.
         bytes32 h = targetSeed % 8 < 6 ? keyHash[targetSeed % 3] : targets[3 + targetSeed % 2];
-        vm.prank(approvers[who]);
+        vm.prank(a);
         try vault.approveRecovery(h) {
             uint256 bit = 1 << who;
             uint256 mask = modelApprovals[modelEpoch][h];
-            if (who == 3 || ghostPending || mask & bit != 0 || !_validTarget(h)) violations++;
+            if (!_isModelGuardian(a) || ghostPending || mask & bit != 0 || !_validTarget(h)) violations++;
             mask |= bit;
             modelApprovals[modelEpoch][h] = mask;
             (bool has,,,) = _vaultPending();
@@ -216,40 +269,53 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     }
 
     function finalize() external checked {
-        bool early = ghostPending && block.timestamp < ghostProposedAt + DELAY;
+        bool due = ghostPending && block.timestamp >= ghostProposedAt + DELAY;
+        bool early = ghostPending && !due;
         try vault.finalizeRecovery() {
-            if (!ghostPending || block.timestamp < ghostProposedAt + DELAY) violations++;
+            if (!due) violations++;
             ghostMain = ghostTarget;
             finalized++;
+            finalizedAtOrAfterEta++;
             _clearPending();
         } catch {
+            if (due) violations++; // liveness: a due proposal to a registered key always finalizes
             if (early) tooEarly++;
         }
     }
 
-    /// @dev A valid main-key action at the current nonce: 0 spend, 1 cancel, 2 rotate.
+    /// @dev A valid main-key action at the current nonce: spend, cancel, rotate, SetGuardians or SetRecovery.
     function mainAction(uint8 actionSeed) external checked {
         uint256 n = vault.nonce();
         (bool found, uint256 k) = _keyIndex(vault.mainKeyHash());
         if (!found || n >= nonces) return;
-        uint256 a = actionSeed % 3;
-        uint8 kind = a == 0 ? 0 : (a == 1 ? 6 : 2);
+        uint256 a = actionSeed % ACTIONS;
+        uint8[5] memory kindOf = [uint8(0), 6, 2, 5, 4];
         bytes memory p = fparams[k][n][a];
         uint256 before = address(vault).balance;
-        try vault.execute(kind, p, pk[k], sigs[k][n][a]) {
-            if (a == 0) {
+        bool wasPending = ghostPending;
+        try vault.execute(kindOf[a], p, pk[k], sigs[k][n][a]) {
+            if (a == SPEND) {
                 ghostSpent += spendAmount;
                 spent++;
-            } else if (a == 1) {
+                return; // a spend leaves recovery state alone
+            }
+            if (a == CANCEL) {
                 cancelled++;
-                _clearPending();
-            } else {
+            } else if (a == ROTATE) {
                 ghostMain = abi.decode(p, (bytes32));
                 rotated++;
+            } else if (a == SET_GUARDIANS) {
+                modelGuardians = abi.decode(p, (address[3]));
+                guardiansSet++;
+            } else {
+                modelRecTree = n + 1; // the key installed at nonce n
+                recoverySet++;
             }
+            if (wasPending && a != CANCEL) clearedWhilePending++;
+            _clearPending(); // every one of these clears recovery
         } catch {
-            // Only a spend may fail (insufficient balance); cancel and rotate are always valid here.
-            if (a != 0 || before >= spendAmount) violations++;
+            // Only a spend may fail (insufficient balance); the other actions are always valid here.
+            if (a != SPEND || before >= spendAmount) violations++;
         }
     }
 
@@ -260,12 +326,12 @@ contract RecoveryHandler is Test, MlDsaFixtures {
         (bool found, uint256 k) = _keyIndex(vault.mainKeyHash());
         if (!found || n >= nonces) return;
         mode = mode % 5;
-        bytes memory p = fparams[k][n][0];
-        bytes memory s = sigs[k][n][0];
+        bytes memory p = fparams[k][n][SPEND];
+        bytes memory s = sigs[k][n][SPEND];
         bytes memory key = pk[k];
         if (mode == 0) {
             uint256 other = (k + 1 + (bit % 2)) % 3;
-            s = sigs[other][n][0];
+            s = sigs[other][n][SPEND];
             key = pk[other];
         } else if (mode == 1) {
             s = bytes.concat(s);
@@ -273,12 +339,14 @@ contract RecoveryHandler is Test, MlDsaFixtures {
             s[b / 8] = s[b / 8] ^ bytes1(uint8(1) << uint8(b % 8));
         } else if (mode == 2) {
             if (n + 1 >= nonces) return;
-            s = sigs[k][n + 1][0];
+            s = sigs[k][n + 1][SPEND];
         } else if (mode == 3) {
             p = abi.encode(FIX_ALICE, spendAmount * 100);
         } else {
             bytes memory t = new bytes(s.length - 1 - (bit % 64));
-            for (uint256 i; i < t.length; ++i) t[i] = s[i];
+            for (uint256 i; i < t.length; ++i) {
+                t[i] = s[i];
+            }
             s = t;
         }
         try vault.execute(0, p, key, s) {
@@ -306,10 +374,14 @@ contract QVaultV2InvariantTest is Test, MlDsaFixtures {
         (pks[1], t[1]) = _fixtureKey("next");
         (pks[2], t[2]) = _fixtureKey("third");
         (, t[3]) = _fixtureKey("unregistered");
-        for (uint256 i; i < 3; ++i) ml.register(pks[i]);
+        for (uint256 i; i < 3; ++i) {
+            ml.register(pks[i]);
+        }
 
         uint32[] memory leaves = new uint32[](12);
-        for (uint32 i; i < 12; ++i) leaves[i] = i;
+        for (uint32 i; i < 12; ++i) {
+            leaves[i] = i;
+        }
         SparseWotsTree rec = new SparseWotsTree(keccak256("invariant recovery seed"), leaves);
 
         address[3] memory g = [FIX_G1, FIX_G2, FIX_G3];
@@ -323,7 +395,7 @@ contract QVaultV2InvariantTest is Test, MlDsaFixtures {
 
         handler = new RecoveryHandler(vault, ml, rec, t, pks);
         targetContract(address(handler));
-        bytes4[] memory sel = new bytes4[](10);
+        bytes4[] memory sel = new bytes4[](12);
         sel[0] = RecoveryHandler.deposit.selector;
         sel[1] = RecoveryHandler.warp.selector;
         sel[2] = RecoveryHandler.propose.selector;
@@ -334,18 +406,20 @@ contract QVaultV2InvariantTest is Test, MlDsaFixtures {
         sel[7] = RecoveryHandler.badSpend.selector;
         sel[8] = RecoveryHandler.warp.selector; // time passes often
         sel[9] = RecoveryHandler.approve.selector; // approvals need to meet
+        sel[10] = RecoveryHandler.propose.selector; // so do proposals and main-key actions while pending
+        sel[11] = RecoveryHandler.finalize.selector;
         targetSelector(FuzzSelector({addr: address(handler), selectors: sel}));
     }
 
     /// forge-config: default.invariant.runs = 64
-    /// forge-config: default.invariant.depth = 40
+    /// forge-config: default.invariant.depth = 50
     function invariant_mainKeyOnlyChangesLegitimately() public view {
         assertEq(handler.violations(), 0, "model violations");
         assertEq(vault.mainKeyHash(), handler.ghostMain(), "main key");
     }
 
     /// forge-config: default.invariant.runs = 64
-    /// forge-config: default.invariant.depth = 40
+    /// forge-config: default.invariant.depth = 50
     function invariant_balanceOnlyDropsWithValidSpend() public view {
         assertEq(address(vault).balance, START + handler.ghostDeposits() - handler.ghostSpent(), "balance");
         assertEq(handler.violations(), 0, "model violations");
@@ -356,20 +430,30 @@ contract QVaultV2InvariantTest is Test, MlDsaFixtures {
         assertGt(handler.calls(), 0);
         console2.log(
             string.concat(
-                "coverage proposed=",
-                vm.toString(handler.proposed()),
-                " guardianProposed=",
-                vm.toString(handler.guardianProposed()),
-                " finalized=",
-                vm.toString(handler.finalized()),
-                " tooEarly=",
-                vm.toString(handler.tooEarly()),
-                " cancelled=",
-                vm.toString(handler.cancelled()),
-                " rotated=",
-                vm.toString(handler.rotated()),
-                " spent=",
-                vm.toString(handler.spent())
+                string.concat(
+                    "coverage proposed=",
+                    vm.toString(handler.proposed()),
+                    " guardianProposed=",
+                    vm.toString(handler.guardianProposed()),
+                    " finalized=",
+                    vm.toString(handler.finalized()),
+                    " tooEarly=",
+                    vm.toString(handler.tooEarly()),
+                    " cancelled=",
+                    vm.toString(handler.cancelled())
+                ),
+                string.concat(
+                    " rotated=",
+                    vm.toString(handler.rotated()),
+                    " guardiansSet=",
+                    vm.toString(handler.guardiansSet()),
+                    " recoverySet=",
+                    vm.toString(handler.recoverySet()),
+                    " clearedWhilePending=",
+                    vm.toString(handler.clearedWhilePending()),
+                    " spent=",
+                    vm.toString(handler.spent())
+                )
             )
         );
     }

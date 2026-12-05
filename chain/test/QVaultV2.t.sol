@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import {Test} from "forge-std/Test.sol";
+import {Test, Vm} from "forge-std/Test.sol";
 import {QVaultV2} from "../src/QVaultV2.sol";
 import {IMlDsa65Verifier} from "../src/interfaces/IMlDsa65Verifier.sol";
 import {IPQVerifier} from "../src/interfaces/IPQVerifier.sol";
@@ -1068,15 +1068,101 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.recoveryEpoch(), 0);
     }
 
-    /// @dev A RotateMain to the proposed key while a proposal is pending: finalize is then a no-op key change
-    /// (it does not revert, so the proposal cannot get stuck).
-    function test_finalizeAfterRotateToSameKey() public {
+    // ---------------------------------------------------------------- main-key actions while a proposal is pending
+
+    /// @dev Review I1: replacing a leaked recovery key also kills the proposal it made, in the same transaction.
+    function test_setRecoveryClearsPending() public {
         _propose(0, hNext);
-        _exec(_case("rotate_next", ROTATE_MAIN, abi.encode(hNext)));
+        FixtureRecoveryKey memory r1 = _fixtureRecoveryKey("rec1");
+        FixtureCase memory c = _case("set_recovery_rec1_n0", SET_RECOVERY, abi.encode(r1.pubSeed, r1.root));
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoverySet(r1.pubSeed, r1.root);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoveryCancelled(hNext);
+        _exec(c);
+        _assertNoPending();
+        assertEq(vault.guardianEpoch(), 1);
         vm.warp(T0 + DELAY);
+        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vault.finalizeRecovery();
+        vm.warp(T0 + 30 days);
+        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hMain);
+    }
+
+    /// @dev Review I1: replacing colluding guardians also kills the proposal they made.
+    function test_setGuardiansClearsPending() public {
+        _approve(G1, hNext);
+        _approve(G2, hNext);
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_GUARDIANS);
+        FixtureCase memory c = _case("set_guardians_n0", SET_GUARDIANS, abi.encode(_guardians(G1, G2, G4)));
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit GuardiansSet(_guardians(G1, G2, G4));
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoveryCancelled(hNext);
+        _exec(c);
+        _assertNoPending();
+        vm.warp(T0 + DELAY);
+        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hMain);
+        // And the old approvals do not revive it.
+        _approve(G1, hNext);
+        _assertNoPending();
+    }
+
+    /// @dev Review M1: a rotation is not silently overwritten by a later finalize.
+    function test_rotateMainClearsPending() public {
+        _propose(0, hThird);
+        FixtureCase memory c = _case("rotate_next", ROTATE_MAIN, abi.encode(hNext));
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit MainKeyRotated(hNext);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoveryCancelled(hThird);
+        _exec(c);
+        _assertNoPending();
+        assertEq(vault.guardianEpoch(), 1);
+        vm.warp(T0 + DELAY);
+        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
         assertEq(vault.mainKeyHash(), hNext);
-        _assertNoPending();
+    }
+
+    /// @dev Review M1: a stale lone guardian approval does not survive a rotation; with nothing pending, no
+    /// RecoveryCancelled is emitted by RotateMain / SetRecovery / SetGuardians.
+    function test_rotateMainWipesLoneApprovalWithoutCancelEvent() public {
+        _approve(G1, hThird);
+        vm.recordLogs();
+        _exec(_case("rotate_next", ROTATE_MAIN, abi.encode(hNext)));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(logs[i].topics[0] != RecoveryCancelled.selector, "no RecoveryCancelled without a proposal");
+        }
+        assertEq(vault.guardianEpoch(), 1);
+        _approve(G2, hThird);
+        _assertNoPending(); // G1's approval from before the rotation does not count
+    }
+
+    function test_setGuardiansWithoutPendingEmitsNoCancel() public {
+        vm.recordLogs();
+        _exec(_case("set_guardians_n0", SET_GUARDIANS, abi.encode(_guardians(G1, G2, G4))));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            assertTrue(logs[i].topics[0] != RecoveryCancelled.selector, "no RecoveryCancelled without a proposal");
+        }
+    }
+
+    /// @dev Migrate leaves a pending proposal in place (documented: the app cancels first). The proposal then
+    /// only controls an emptied vault.
+    function test_migrateKeepsPending() public {
+        _propose(0, hNext);
+        address[] memory tokens = new address[](2);
+        (tokens[0], tokens[1]) = (FIX_TOKEN, FIX_NR_TOKEN);
+        _exec(_case("migrate", MIGRATE, abi.encode(FIX_NEW_VAULT, tokens)));
+        assertEq(FIX_NEW_VAULT.balance, 10 ether);
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
+        assertEq(vault.guardianEpoch(), 0);
     }
 
     // ---------------------------------------------------------------- reentrancy

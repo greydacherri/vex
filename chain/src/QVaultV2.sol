@@ -19,13 +19,17 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///   0 TransferETH(address to, uint256 amount)
 ///   1 TransferERC20(address token, address to, uint256 amount)
 ///   2 RotateMain(bytes32 newMainKeyHash)       the new key must be registered in the ML-DSA verifier, non-zero and
-///                                              different from the current main key
-///   3 Migrate(address newVault, address[] tokens)
-///   4 SetRecovery(bytes32 pubSeed, bytes32 root)  non-zero, never installed in this vault before; new leaf epoch
-///   5 SetGuardians(address[3] guardians)       all zero (disabled) or three distinct non-zero addresses; outstanding
-///                                              guardian approvals stop counting
-///   6 CancelRecovery()  (params = empty bytes)  clears the pending proposal, if any; outstanding guardian approvals
-///                                              stop counting
+///                                              different from the current main key; clears recovery (*)
+///   3 Migrate(address newVault, address[] tokens)  leaves a pending proposal in place (the app cancels first)
+///   4 SetRecovery(bytes32 pubSeed, bytes32 root)  non-zero, never installed in this vault before; new leaf epoch;
+///                                              clears recovery (*)
+///   5 SetGuardians(address[3] guardians)       all zero (disabled) or three distinct non-zero addresses; clears
+///                                              recovery (*)
+///   6 CancelRecovery()  (params = empty bytes)  clears recovery (*); always emits RecoveryCancelled (hash 0 when
+///                                              nothing was pending)
+/// (*) clears recovery: deletes the pending proposal, if any (emitting RecoveryCancelled), and bumps `guardianEpoch`
+///     so every outstanding guardian approval stops counting. Replacing a leaked recovery key, a guardian set or the
+///     main key thus also kills whatever proposal it may have made, in the same transaction.
 /// Anyone may submit a signed action (relayers welcome): the signature binds every field.
 ///
 /// RECOVERY. A proposal names a new main key hash (registered, non-zero, not the current main key) and becomes
@@ -34,11 +38,14 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///   1 the recovery key: one WOTS+ signature (stage-1 parameters, 2496 bytes) over
 ///       keccak256(abi.encode(keccak256("QVAULT_V2_RECOVERY"), block.chainid, address(this), recoveryNonce, newMainKeyHash))
 ///     consuming one leaf of the current recovery key (used-leaf bitmap per `recoveryEpoch`, no last-leaf rule: when
-///     the leaves run out, the main key installs a new recovery key) and incrementing `recoveryNonce`;
+///     the leaves run out, the main key installs a new recovery key) and incrementing `recoveryNonce`. A recovery
+///     signature that never landed (for example the proposal reverted with RecoveryPending) stays valid while its leaf
+///     is unused and `recoveryNonce` is unchanged: clients must treat a leaf as burned once its signature has left
+///     the device;
 ///   2 guardians: ordinary addresses calling approveRecovery(newMainKeyHash); approvals are recorded per
 ///     (guardianEpoch, newMainKeyHash) as a bitmask, and the second distinct guardian's approval creates the proposal.
-///     `guardianEpoch` moves on SetGuardians, CancelRecovery and finalizeRecovery, so older approvals never count.
-/// Guardian approvals do not expire otherwise: a lone approval stays until one of those three events.
+///     `guardianEpoch` moves on RotateMain, SetRecovery, SetGuardians, CancelRecovery and finalizeRecovery, so older
+///     approvals never count. Guardian approvals do not expire otherwise: a lone approval stays until one of those.
 /// finalizeRecovery (anyone) sets the main key and clears the proposal; it does not touch `nonce`.
 ///
 /// There is no owner, no upgrade path, no delegatecall; both verifiers are fixed for the life of the vault. The
@@ -99,7 +106,7 @@ contract QVaultV2 {
     mapping(bytes32 => bool) public usedRecoveryKey;
     /// @notice Guardians: all zero (disabled) or three distinct non-zero addresses.
     address[3] public guardians;
-    /// @notice Approval epoch; bumped by SetGuardians, CancelRecovery and finalizeRecovery.
+    /// @notice Approval epoch; bumped by RotateMain, SetRecovery, SetGuardians, CancelRecovery and finalizeRecovery.
     uint256 public guardianEpoch;
     /// @notice Guardian approvals: guardianEpoch => newMainKeyHash => bitmask (bit i = guardians[i]).
     mapping(uint256 => mapping(bytes32 => uint256)) public approvals;
@@ -201,6 +208,7 @@ contract QVaultV2 {
             _checkNewMainKey(newHash); // reverts the whole call: nonce untouched
             mainKeyHash = newHash;
             emit MainKeyRotated(newHash);
+            _clearRecovery(); // a later finalize must not silently overwrite this rotation
         } else if (kind == MIGRATE) {
             (address newVault, address[] memory tokens) = abi.decode(params, (address, address[]));
             emit Migrated(newVault);
@@ -214,18 +222,18 @@ contract QVaultV2 {
             (bytes32 ps, bytes32 rt) = abi.decode(params, (bytes32, bytes32));
             _setRecovery(ps, rt);
             recoveryEpoch += 1; // fresh, empty bitmap words for the new key
+            _clearRecovery(); // a proposal made by the replaced (possibly leaked) key dies with it
         } else if (kind == SET_GUARDIANS) {
             address[3] memory g = abi.decode(params, (address[3]));
             _checkGuardians(g);
             guardians = g;
-            guardianEpoch += 1; // approvals given under the old set no longer count
             emit GuardiansSet(g);
+            _clearRecovery(); // approvals and proposals of the old set no longer count
         } else {
             // CANCEL_RECOVERY (kind <= MAX_KIND was checked above)
             bytes32 h = pending.newMainKeyHash;
-            delete pending;
-            guardianEpoch += 1; // approvals given before the cancel no longer count
-            emit RecoveryCancelled(h);
+            bool had = _clearRecovery(); // approvals given before the cancel no longer count
+            if (!had) emit RecoveryCancelled(h); // always emitted for an explicit cancel (hash 0: nothing pending)
         }
     }
 
@@ -298,6 +306,18 @@ contract QVaultV2 {
 
     function _recWord(uint256 leaf) internal view returns (uint256) {
         return recoveryEpoch * WORDS_PER_EPOCH + (leaf >> 8);
+    }
+
+    /// @dev Deletes the pending proposal, if any (emitting RecoveryCancelled), and bumps the approval epoch.
+    /// @return had whether a proposal was pending.
+    function _clearRecovery() internal returns (bool had) {
+        PendingRecovery memory p = pending;
+        had = p.eta != 0;
+        if (had) {
+            delete pending;
+            emit RecoveryCancelled(p.newMainKeyHash);
+        }
+        guardianEpoch += 1;
     }
 
     function _propose(bytes32 h, uint8 source) internal {

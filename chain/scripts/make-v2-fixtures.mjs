@@ -195,19 +195,34 @@ const RECOVERY_DIGESTS = {
   rn7_zero: { recoveryNonce: 7, newMainKeyHash: hex(Z32) },
 };
 
-// ── Invariant test (v2-invariant-fixtures.json): for each main key and nonce < INV_NONCES, the three main-key
-// actions the handler may submit: a small ETH spend, CancelRecovery, and RotateMain to the next key in the cycle
-// main -> next -> third -> main. ─────────────────────────────────────────────────────────────────
+// ── Invariant test (v2-invariant-fixtures.json): for each main key and nonce < INV_NONCES, the five main-key
+// actions the handler may submit: a small ETH spend, CancelRecovery, RotateMain to the next key in the cycle
+// main -> next -> third -> main, SetGuardians(INV_GUARDIANS[n % 3]) and SetRecovery(inv_rec_n<n>). A recovery key
+// is tied to the nonce it is installed at, so each is installed at most once (never KeyAlreadyUsed).
 const INV_NONCES = 6;
 const INV_KEYS = ['main', 'next', 'third'];
 const INV_SPEND = ETHER / 100n;
+const INV_GUARDIANS = [
+  [G2, G3, G4],
+  [G4, G1, G3],
+  [ZERO, ZERO, ZERO], // disabled
+];
+const INV_REC_LEAVES = [0, 1, 2, 3, 4, 5];
+const INV_RECOVERY_KEYS = {};
+for (let n = 0; n < INV_NONCES; n++) {
+  const seed = Buffer.from(keccak_256(enc.encode(`QVAULT-V2-TEST-INV-RECOVERY-${n}`)));
+  INV_RECOVERY_KEYS[`inv_rec_n${n}`] = { seed, realLeaves: INV_REC_LEAVES, ...sparseKey(seed, INV_REC_LEAVES) };
+}
 const INV_CASES = {};
 for (const [i, key] of INV_KEYS.entries()) {
   const rotateTo = KEYS[INV_KEYS[(i + 1) % INV_KEYS.length]].pkHash;
   for (let n = 0; n < INV_NONCES; n++) {
+    const r = INV_RECOVERY_KEYS[`inv_rec_n${n}`];
     INV_CASES[`${key}_spend_n${n}`] = { key, nonce: n, kind: KIND.TransferETH, params: P.TransferETH(ALICE, INV_SPEND) };
     INV_CASES[`${key}_cancel_n${n}`] = { key, nonce: n, kind: KIND.CancelRecovery, params: P.CancelRecovery() };
     INV_CASES[`${key}_rotate_n${n}`] = { key, nonce: n, kind: KIND.RotateMain, params: P.RotateMain(rotateTo) };
+    INV_CASES[`${key}_setguardians_n${n}`] = { key, nonce: n, kind: KIND.SetGuardians, params: P.SetGuardians(INV_GUARDIANS[n % 3]) };
+    INV_CASES[`${key}_setrecovery_n${n}`] = { key, nonce: n, kind: KIND.SetRecovery, params: P.SetRecovery(r.pubSeed, r.root) };
   }
 }
 
@@ -227,10 +242,14 @@ function signCases(table) {
   return out;
 }
 
-const recoveryKeys = {};
-for (const [name, r] of Object.entries(RECOVERY_KEYS)) {
-  recoveryKeys[name] = { seed: hex(r.seed), realLeaves: r.realLeaves, pubSeed: hex(r.pubSeed), root: hex(r.root) };
-}
+const recKeysJson = (table) => {
+  const o = {};
+  for (const [name, r] of Object.entries(table)) {
+    o[name] = { seed: hex(r.seed), realLeaves: r.realLeaves, pubSeed: hex(r.pubSeed), root: hex(r.root) };
+  }
+  return o;
+};
+const recoveryKeys = recKeysJson(RECOVERY_KEYS);
 const recoveryDigests = {};
 for (const [name, r] of Object.entries(RECOVERY_DIGESTS)) {
   recoveryDigests[name] = { ...r, digest: hex(recoveryDigest(r.recoveryNonce, r.newMainKeyHash)) };
@@ -256,6 +275,14 @@ const out = {
 writeFileSync(new URL('../test/vectors/v2-fixtures.json', import.meta.url), JSON.stringify(out, null, 1) + '\n');
 console.log(`wrote v2-fixtures.json: ${Object.keys(keys).length} keys, ${Object.keys(out.cases).length} cases`);
 
-const inv = { ...common, nonces: INV_NONCES, mainKeys: INV_KEYS, spend: INV_SPEND.toString(), cases: signCases(INV_CASES) };
+const inv = {
+  ...common,
+  nonces: INV_NONCES,
+  mainKeys: INV_KEYS,
+  spend: INV_SPEND.toString(),
+  guardianSets: INV_GUARDIANS,
+  recoveryKeys: recKeysJson(INV_RECOVERY_KEYS),
+  cases: signCases(INV_CASES),
+};
 writeFileSync(new URL('../test/vectors/v2-invariant-fixtures.json', import.meta.url), JSON.stringify(inv, null, 1) + '\n');
 console.log(`wrote v2-invariant-fixtures.json: ${Object.keys(inv.cases).length} cases`);
