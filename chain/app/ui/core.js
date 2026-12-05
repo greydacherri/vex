@@ -2,9 +2,10 @@
 import { CHAINS } from '../config.js';
 import * as wallet from '../lib/wallet.js';
 import { sealKit } from '../lib/kit.js';
-import { prepareAction, simulate, waitReceipt, predictVault, hasCode, readVault } from '../lib/vault.js';
+import { prepareAction, simulate, waitReceipt, predictVault, hasCode, readVault, kitFilename, keyId } from '../lib/vault.js';
+import { SigningLock } from '../lib/signlock.js';
 import { encodeCreate } from '../lib/abi.js';
-import { bytesToHex } from '../lib/signer.js';
+import { bytesToHex, leavesLeft } from '../lib/signer.js';
 import { toChecksumAddress, sameAddress } from '../lib/units.js';
 
 export const state = {
@@ -84,9 +85,10 @@ export function deriveInWorker(seed, onProgress) {
 
 // ----------------------------------------------------------------- kit files
 
-export function kitFilename(kit, tag = '') {
-  return `qvault-kit-${kit.chainId}-${kit.vault.slice(2, 10).toLowerCase()}-leaf${kit.nextLeaf}${tag}.txt`;
-}
+export { kitFilename }; // name carries the key id: see lib/vault.js
+
+/** One signing flow at a time across all screens (see lib/signlock.js). */
+export const signingLock = new SigningLock();
 
 function downloadText(text, filename) {
   const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }));
@@ -167,26 +169,46 @@ export async function runAction(parent, { kind, fields, rows, extendKit }) {
   go.disabled = true; cancel.disabled = true;
   if (!choice) { conf.status('info', 'Cancelled. Nothing was signed.'); return null; }
 
-  // 2. sign
-  conf.status('info', 'Checking the digest with the vault and signing…');
-  let p;
+  // 2. sign, under the signing lock: held from here until the updated kit is stored in the
+  //    session, so no other flow can pick a leaf from the same (stale) kit meanwhile.
+  let token;
   try {
-    p = await prepareAction({ url: c.rpc, chainId: state.chainId, kit: sess.kit, key: sess.key, kind, fields });
+    token = signingLock.acquire(sess);
+    signingLock.check(token, state.session);
   } catch (e) {
+    if (token) signingLock.release(token);
     conf.status('bad', errText(e)); return null;
   }
-  let kitAfter = extendKit ? extendKit(p.kitAfter) : p.kitAfter;
-  // From here the leaf counts as burned: keep the updated kit in memory at once.
-  const sealed = await sealKit(kitAfter, sess.password);
-  sess.kit = kitAfter; sess.sealed = sealed;
+  let p; let kitAfter; let sealed;
+  try {
+    conf.status('info', 'Checking the digest with the vault and signing…');
+    const kitNow = state.session.kit; // the current kit, read under the lock
+    p = await prepareAction({ url: c.rpc, chainId: state.chainId, kit: kitNow, key: sess.key, kind, fields });
+    kitAfter = extendKit ? extendKit(p.kitAfter) : p.kitAfter;
+    sealed = await sealKit(kitAfter, sess.password);
+    // From here the leaf counts as burned. Commit only if this flow still owns the lock and the
+    // session, and nothing changed the kit since it was read.
+    signingLock.check(token, state.session);
+    if (sess.kit !== kitNow) throw new Error('The kit changed while signing. Nothing was recorded; start again.');
+    sess.kit = kitAfter; sess.sealed = sealed;
+    if (sess.info) { // show the spent leaf at once, without waiting for a refresh
+      const next = Math.max(sess.info.nextLeaf ?? 0, kitAfter.nextLeaf);
+      sess.info = { ...sess.info, nextLeaf: next, left: Math.min(sess.info.left, leavesLeft(kitAfter)) };
+    }
+  } catch (e) {
+    conf.status('bad', errText(e)); return null;
+  } finally {
+    signingLock.release(token);
+  }
   emit();
   conf.status('ok', `Signed with leaf ${p.leaf}${p.retry ? ' (re-send of the same action)' : ''}; signature verified locally.`);
 
   // 3. save before broadcast
+  const kid = keyId(sess.key.pubSeed, sess.key.root).slice(2, 10);
   await saveKitStep(parent, {
-    text: sealed, filename: kitFilename(kitAfter),
+    text: sealed, filename: kitFilename(kitAfter, sess.key),
     title: 'Save the updated kit before sending',
-    lead: `Leaf ${p.leaf} is now spent. This kit records it so it is never used for anything else. Replace your old kit file with this one.`,
+    lead: `Leaf ${p.leaf} is now spent. This kit records it so it is never used for anything else. Replace the older kit file of this key (key id ${kid} in the file name) with this one. Never delete a kit with a different key id.`,
   });
 
   // 4. broadcast
@@ -199,6 +221,9 @@ export async function runAction(parent, { kind, fields, rows, extendKit }) {
     await waitClick(send);
     send.disabled = true;
     try {
+      if (!parent.isConnected || state.session !== sess) {
+        throw new Error('This vault is no longer the open one (closed, reopened or replaced). Not sending.');
+      }
       const from = await ensureAccount();
       const tx = { to: sess.kit.vault, data: p.calldata };
       b.status('info', 'Simulating…');

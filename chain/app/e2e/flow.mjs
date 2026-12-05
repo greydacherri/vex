@@ -17,7 +17,7 @@ import { validateKit, freshKit, newSeed, bytesToHex, KitInvalidError } from '../
 import { checkRecipient, parseUnits, formatUnits } from '../lib/units.js';
 import {
   prepareAction, simulate, waitReceipt, predictVault, readVault, getBalance, hasCode, isKeyUsed,
-  isLeafUsed, DigestMismatchError, KeyMismatchError,
+  isLeafUsed, DigestMismatchError, KeyMismatchError, kitFilename,
 } from '../lib/vault.js';
 
 const CHAIN_ID = 31337;
@@ -144,8 +144,12 @@ async function main() {
     prepareAction({ url: URL, chainId: CHAIN_ID, kit: await openKit(r.sealed.text, PW), key, kind: 0, fields: { to, amount: 1n } }),
     KeyMismatchError,
   );
+  const oldKit = await openKit(r.sealed.text, PW);
+  const newKit = await openKit(newKitText, PW);
+  oldKit.nextLeaf = newKit.nextLeaf = 0; // even at the same leaf the names differ by key id
+  assert.notEqual(kitFilename(oldKit, key), kitFilename(newKit, key2));
   sealed = { key: key2, text: newKitText };
-  ok('rotated with leaf 2; old kit is retired (refused), epoch 1');
+  ok('rotated with leaf 2; old kit is retired (refused), epoch 1; kit file names differ by key id');
 
   // --- the new key starts again at leaf 0
   r = await execute(dev, sealed, 0, { to, amount: ETH('0.05') });

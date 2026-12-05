@@ -45,7 +45,7 @@ async function newKeyAndKit(root, { vaultFor, title }) {
   }
   s2.box.classList.add('done');
   await saveKitStep(root, {
-    text, filename: kitFilename(kit, '-new'),
+    text, filename: kitFilename(kit, key, '-new'),
     title: 'Download the NEW kit first',
     lead: 'Nothing is sent until this new kit is saved. After the transaction confirms, only this kit can spend.',
   });

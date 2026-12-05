@@ -175,3 +175,12 @@ export async function waitReceipt(url, hash, { timeoutMs = 180000, intervalMs = 
     await new Promise((res) => setTimeout(res, intervalMs));
   }
 }
+
+/**
+ * Kit file name: chain, vault prefix, KEY id (first 8 hex of keyId(pubSeed, root)) and next leaf,
+ * so kits of a rotated (retired) key never share a name with kits of the current key.
+ */
+export function kitFilename(kit, key, tag = '') {
+  const kid = keyId(key.pubSeed, key.root).slice(2, 10);
+  return `qvault-kit-${kit.chainId}-${kit.vault.slice(2, 10).toLowerCase()}-key${kid}-leaf${kit.nextLeaf}${tag}.txt`;
+}

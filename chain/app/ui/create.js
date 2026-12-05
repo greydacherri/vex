@@ -59,7 +59,7 @@ async function flow(root, ctx) {
   s2.status('ok', 'Sealed.');
   s2.box.classList.add('done');
   await saveKitStep(root, {
-    text, filename: kitFilename(kit),
+    text, filename: kitFilename(kit, key),
     title: 'Download the key kit',
     lead: 'Store copies offline. Anyone with the file and the password can spend; without both, nobody can.',
   });
