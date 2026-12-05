@@ -1,0 +1,21 @@
+upstream: https://github.com/skalenetwork/mldsa-solidity
+commit:   088fee22dcacfc788fbf79bcc1b62daf4f26a5cf (tag v1.0.0)
+licence:  MIT (LICENSE in this directory)
+
+Vendored files (from upstream src/):
+  MLDSA.sol            unchanged (git blob 6c9009593b1aaae873f899efc446571e59f9b75d)
+  MLDSAKeyFactory.sol  unchanged (git blob cca812f44515a28bd201aee9fe3030fa6ab6fe59)
+  IMLDSAVerifier.sol   one line changed: the IERC165 import points at ./openzeppelin/IERC165.sol
+                       instead of @openzeppelin/contracts/utils/introspection/IERC165.sol
+                       (upstream git blob c99499cbfb2697df280a2b1d6319ec8cedb4a2e5)
+
+Not vendored: MLDSAVerifier.sol (needs the pq-verifier-interface submodule; this project wraps
+the registered-key path itself in src/verifiers/MlDsa65Verifier.sol), MLDSAKeyRegistry.sol,
+MLDSAPublicKeys.sol, tests, scripts, site.
+
+openzeppelin/IERC165.sol and openzeppelin/LICENSE (MIT): from
+  https://github.com/OpenZeppelin/openzeppelin-contracts
+  commit acd4ff74de833399287ed6b31b4debf6b2b35527 (the upstream submodule pin),
+  contracts/utils/introspection/IERC165.sol, unchanged.
+
+Compiler (as upstream): solc 0.8.37, via_ir, optimizer_runs 200 (foundry.toml compilation_restrictions).

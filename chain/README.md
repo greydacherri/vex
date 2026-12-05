@@ -8,13 +8,13 @@ Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532).
 
 ## Layout
 
-- `src/`: `QVault`, `QVaultFactory`, the `IPQVerifier` interface and `WotsMerkleVerifier`.
+- `src/`: `QVault`, `QVaultFactory`, the `IPQVerifier` interface and `WotsMerkleVerifier`; for stage 2, `MlDsa65Verifier` (ML-DSA-65 with a key registry, `IMlDsa65Verifier`) over the vendored ML-DSA library in `src/vendor/mldsa/` (MIT, upstream and commit in its `VERSION`; built with via_ir, optimizer_runs 200).
 - `test/`: Foundry tests (unit, fuzz, invariant, cross-implementation vectors) and `Gas.t.sol`, which writes `gas/actions/*.txt` (one cold-state test per action).
 - `app/`: the static web app (no build step, no server, no analytics). Tests in `app/test/`, end-to-end flow in `app/e2e/flow.mjs`.
 - `script/`: `Deploy.s.sol` and the owner's deploy steps in `script/README.md`.
 - `deployments/<chainId>.json`: addresses and code hashes written by the deploy script.
-- `gas/`: committed gas output (`actions/*.txt`, `vault.txt`, `verifier.txt`).
-- `scripts/`: `make-vectors.mjs` (test vectors) and `render-proof.mjs` (see Proof below; it also renders `app/lib/create2-params.js`, the pinned `QVault` creation code, from `test/vectors/create2.json`).
+- `gas/`: committed gas output (`actions/*.txt`, `vault.txt`, `verifier.txt`, `mldsa.txt`).
+- `scripts/`: `make-vectors.mjs` (test vectors), `make-mldsa-vectors.mjs` (ML-DSA-65 vectors: NIST ACVP subset and empty-context digest vectors) and `render-proof.mjs` (see Proof below; it also renders `app/lib/create2-params.js`, the pinned `QVault` creation code, from `test/vectors/create2.json`).
 
 ## Run the tests
 
