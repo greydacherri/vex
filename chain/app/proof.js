@@ -17,10 +17,14 @@ export const PROOF = {
       "name": "Local reference deployment (anvil, deterministic)",
       "deployed": true,
       "factory": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
-      "factoryCodeHash": "0x6dd73ad2df3d98521f59a1d0600054b2ec1a2001245bf58e135b579b86fe2790",
+      "factoryCodeHash": "0x9441454254ade3405fe387434588cf7a224a881c2764213618e950aa1fde2998",
       "verifier": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
-      "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
-      "commit": "5071e11"
+      "verifierCodeHash": "0x6b620d1e20d128831d2dc6a49fee998c87f1934435cf2caeebee7885aee69f95",
+      "factoryV2": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
+      "factoryV2CodeHash": "0x54969e6408c4ea3d18b67837a3400a1d9e3e85b20b7f776be9e09ca0bf87557b",
+      "mlDsaVerifier": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+      "mlDsaVerifierCodeHash": "0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7",
+      "commit": "192d704"
     }
   ],
   "gas": [
