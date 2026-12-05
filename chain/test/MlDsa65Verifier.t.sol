@@ -111,6 +111,26 @@ contract MlDsa65VerifierTest is Test {
         assertEq(dPk.length - pass, 11, "digest expected-fail cases");
     }
 
+    // Vectors from the browser app's JS implementation (vendored noble, deterministic signing):
+    // scripts/make-mldsa-vectors.mjs js.
+    function test_jsVectorsVerify() public {
+        string memory j = vm.readFile("test/vectors/mldsa65.json");
+        bytes memory pk = vm.parseJsonBytes(j, ".pk");
+        bytes32 pkHash = vm.parseJsonBytes32(j, ".pkHash");
+        assertEq(keccak256(pk), pkHash, "pkHash is keccak256(pk)");
+        assertEq(v.register(pk), pkHash);
+        for (uint256 n; n < 3; ++n) {
+            string memory p = string.concat(".cases[", vm.toString(n), "]");
+            bytes32 digest = vm.parseJsonBytes32(j, string.concat(p, ".digest"));
+            bytes memory sig = vm.parseJsonBytes(j, string.concat(p, ".sig"));
+            assertTrue(v.verify(pk, digest, sig), "js signature verifies");
+            bytes memory bad = vm.parseJsonBytes(j, string.concat(p, ".sig"));
+            bad[100] ^= 0x01;
+            assertFalse(v.verify(pk, digest, bad), "tampered js signature");
+            assertFalse(v.verify(pk, digest ^ bytes32(uint256(1)), sig), "other digest");
+        }
+    }
+
     // ── Behaviour ────────────────────────────────────────────────────────────
 
     function test_unregisteredKeyReturnsFalse() public {

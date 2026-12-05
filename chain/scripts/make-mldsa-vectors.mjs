@@ -10,6 +10,11 @@
 //                                           (Node's crypto, OpenSSL 3.5+). Keys come from fixed seeds;
 //                                           signing is hedged, so signatures differ between runs.
 //                                           Usage: node make-mldsa-vectors.mjs digest
+//
+//   chain/test/vectors/mldsa65.json         What the browser app produces: key from a fixed seed, deterministic
+//                                           signatures over three digests (all-zero, all-0xff, a keccak hash),
+//                                           from the vendored noble implementation (app/lib/mldsa.js).
+//                                           Reproducible byte for byte. Usage: node make-mldsa-vectors.mjs js
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { keccak_256 } from '../app/vendor/noble-hashes/sha3.js';
@@ -85,7 +90,24 @@ function digest() {
   });
 }
 
+async function js() {
+  const { keygen, sign, verify, keyHash } = await import('../app/lib/mldsa.js');
+  const seed = Buffer.from(keccak_256(new TextEncoder().encode('QVAULT-MLDSA-JS-SEED')));
+  const { pk, sk } = keygen(seed);
+  const digests = [Buffer.alloc(32), Buffer.alloc(32, 0xff), Buffer.from(keccak_256(new TextEncoder().encode('QVAULT-MLDSA-JS-DIGEST')))];
+  const cases = digests.map((d) => {
+    const sig = sign(sk, d);
+    if (!verify(pk, d, sig)) throw new Error('self-check failed');
+    return { digest: hex(d), sig: hex(sig) };
+  });
+  out('mldsa65.json', {
+    generator: 'chain/scripts/make-mldsa-vectors.mjs js (vendored @noble/post-quantum, deterministic signing, empty context)',
+    seed: hex(seed), pk: hex(pk), pkHash: keyHash(pk), cases,
+  });
+}
+
 const [mode, arg] = process.argv.slice(2);
 if (mode === 'acvp') acvp(arg);
 else if (mode === 'digest') digest();
-else { console.error('usage: make-mldsa-vectors.mjs acvp <acvp.json> | digest'); process.exit(2); }
+else if (mode === 'js') await js();
+else { console.error('usage: make-mldsa-vectors.mjs acvp <acvp.json> | digest | js'); process.exit(2); }
