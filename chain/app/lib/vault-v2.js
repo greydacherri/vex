@@ -30,14 +30,52 @@ const toAddr = (h) => '0x' + h.slice(-40).toLowerCase();
 const ZERO32 = '0x' + '00'.repeat(32);
 const ZERO_ADDR = '0x' + '00'.repeat(20);
 
-/** Explicit gas limit for MlDsa65Verifier.register (~13.9M used): under the 16,777,216 per-transaction cap. */
-export const REGISTER_GAS_LIMIT = 15_000_000n;
+/**
+ * Gas limits. MlDsa65Verifier.register uses ~13.9M execution gas and wallets often under-estimate it, so its limit
+ * is set explicitly, but from the RPC's own eth_estimateGas: on Arbitrum-based chains (Robinhood Chain is one) the
+ * limit must also cover the L1 data cost converted to L2 gas, which only the chain's estimate includes.
+ * Limit = estimate + GAS_MARGIN_PERCENT, at least REGISTER_GAS_FLOOR, never above the 16,777,216 per-transaction
+ * cap: if the padded estimate is above the cap, nothing is sent (GasLimitError).
+ * Every other transaction is sent without a limit, so the wallet estimates it (including any L1 data cost).
+ */
+export const REGISTER_GAS_FLOOR = 15_000_000n;
 export const TX_GAS_CAP = 16_777_216n;
+export const GAS_MARGIN_PERCENT = 10n;
 /** QVaultV2.RECOVERY_DELAY, seconds. */
 export const RECOVERY_DELAY = 48n * 3600n;
 
 export class RecoveryPendingError extends Error {
   constructor(msg) { super(msg); this.name = 'RecoveryPendingError'; }
+}
+
+export class GasLimitError extends Error {
+  constructor(msg) { super(msg); this.name = 'GasLimitError'; }
+}
+
+const fmtGas = (v) => v.toLocaleString('en-US');
+
+/**
+ * Gas limit for a transaction whose RPC estimate is `estimate`: estimate + GAS_MARGIN_PERCENT (rounded up), raised
+ * to `floor`. Throws GasLimitError when the padded estimate is above `cap`: refuse rather than send a transaction
+ * that cannot fit.
+ */
+export function gasLimitFor(estimate, { floor = 0n, cap = TX_GAS_CAP } = {}) {
+  const e = BigInt(estimate);
+  const padded = (e * (100n + GAS_MARGIN_PERCENT) + 99n) / 100n;
+  if (padded > cap) {
+    throw new GasLimitError(`This transaction needs about ${fmtGas(e)} gas (${fmtGas(padded)} with a ${GAS_MARGIN_PERCENT}% margin), `
+      + `above the ${fmtGas(cap)} per-transaction limit. Nothing was sent.`);
+  }
+  return padded < floor ? floor : padded;
+}
+
+/** eth_estimateGas for `tx` on `url`, turned into a hex gas limit by gasLimitFor(estimate, opts). */
+export async function estimateGasLimit(url, { from, to, data, value }, opts) {
+  const q = { to, data };
+  if (from) q.from = from;
+  if (value) q.value = '0x' + BigInt(value).toString(16);
+  const est = BigInt(await rpc(url, 'eth_estimateGas', [q]));
+  return '0x' + gasLimitFor(est, opts).toString(16);
 }
 
 // ----------------------------------------------------------------- reads
@@ -118,11 +156,13 @@ export function mainKeyFromKit(kit) {
 
 /**
  * The register(pk) transaction for a main key, or null when the key is already registered (nothing to send).
- * One transaction of ~13.9M gas, sent with the explicit limit REGISTER_GAS_LIMIT (< 16,777,216).
+ * One transaction of ~13.9M execution gas. Its explicit limit is the RPC's estimate + 10%, at least
+ * REGISTER_GAS_FLOOR and at most TX_GAS_CAP (GasLimitError above the cap). `from`: the sending account, if known.
  */
-export async function prepareRegistration(url, mlDsaVerifier, pk) {
+export async function prepareRegistration(url, mlDsaVerifier, pk, { from } = {}) {
   if (await isRegistered(url, mlDsaVerifier, keyHash(pk))) return null;
-  return { to: mlDsaVerifier, data: encodeRegister(pk), gas: '0x' + REGISTER_GAS_LIMIT.toString(16) };
+  const tx = { to: mlDsaVerifier, data: encodeRegister(pk) };
+  return { ...tx, gas: await estimateGasLimit(url, { from, ...tx }, { floor: REGISTER_GAS_FLOOR, cap: TX_GAS_CAP }) };
 }
 
 function checkGuardians(g) {

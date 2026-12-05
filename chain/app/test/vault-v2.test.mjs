@@ -9,7 +9,7 @@ import { keygen, keyHash, verify as mlVerify } from '../lib/mldsa.js';
 import { DigestMismatchError, KeyMismatchError } from '../lib/vault.js';
 import {
   readVaultV2, prepareActionV2, prepareRecovery, prepareRegistration, mainKeyFromKit, RecoveryPendingError,
-  REGISTER_GAS_LIMIT,
+  REGISTER_GAS_FLOOR, TX_GAS_CAP, gasLimitFor, GasLimitError,
 } from '../lib/vault-v2.js';
 
 const URL_ = 'http://fake.rpc';
@@ -42,6 +42,7 @@ beforeEach(() => {
     pending: { h: ZERO32, eta: 0n, source: 0 },
     registered: new Set([MAIN_HASH, NEXT_HASH].map((h) => h.toLowerCase())),
     lieDigest: false,
+    estimate: 13_900_000n, estimates: [],
   };
 });
 
@@ -92,6 +93,9 @@ globalThis.fetch = async (_url, req) => {
     else if (to.toLowerCase() === ML && data.startsWith(sel('isRegistered(bytes32)'))) {
       result = w(S.registered.has('0x' + data.slice(10)) ? 1 : 0);
     } else throw new Error(`fake rpc: unexpected eth_call to ${to}`);
+  } else if (method === 'eth_estimateGas') {
+    S.estimates.push(params[0]);
+    result = '0x' + S.estimate.toString(16);
   } else throw new Error(`fake rpc: unexpected ${method}`);
   return { ok: true, status: 200, json: async () => ({ jsonrpc: '2.0', id, result }) };
 };
@@ -186,12 +190,28 @@ test('prepareActionV2 refuses: not the main key, digest mismatch, rotation to an
   await assert.rejects(prepareActionV2({ url: URL_, chainId: CHAIN, kit: recKit, kind: 0, fields: { to: ALICE, amount: 1n } }), /main-key kit/);
 });
 
-test('prepareRegistration skips a registered key and sends an explicit gas limit under the cap otherwise', async () => {
+test('gasLimitFor: estimate + 10% rounded up, raised to the floor, refused above the cap', () => {
+  const opts = { floor: REGISTER_GAS_FLOOR, cap: TX_GAS_CAP };
+  assert.equal(gasLimitFor(10_000_000n, opts), REGISTER_GAS_FLOOR); // below the floor -> floor
+  assert.equal(gasLimitFor(13_900_000n, opts), 15_290_000n); // normal -> x1.1
+  assert.equal(gasLimitFor(14_000_001n, opts), 15_400_002n); // rounded up
+  assert.equal(gasLimitFor(15_252_014n, opts), 16_777_216n); // exactly the cap is allowed
+  assert.throws(() => gasLimitFor(15_252_015n, opts), GasLimitError); // above the cap -> refuse
+  assert.throws(() => gasLimitFor(20_000_000n, opts), /above the 16,777,216 per-transaction limit. Nothing was sent/);
+  assert.equal(gasLimitFor(21_000n), 23_100n); // no floor: just the margin
+});
+
+test('prepareRegistration skips a registered key, else uses the RPC estimate + 10% (floor 15M, refused above the cap)', async () => {
   assert.equal(await prepareRegistration(URL_, ML, MAIN.pk), null);
+  assert.equal(S.estimates.length, 0, 'no estimate for a registered key');
   const pk = keygen(new Uint8Array(32).fill(3)).pk;
-  const tx = await prepareRegistration(URL_, ML, pk);
+  const tx = await prepareRegistration(URL_, ML, pk, { from: ALICE });
   assert.equal(tx.to, ML);
   assert.ok(tx.data.startsWith(sel('register(bytes)')));
-  assert.equal(BigInt(tx.gas), REGISTER_GAS_LIMIT);
-  assert.ok(REGISTER_GAS_LIMIT < 16777216n && REGISTER_GAS_LIMIT > 13900000n);
+  assert.equal(BigInt(tx.gas), 15_290_000n);
+  assert.deepEqual(S.estimates[0], { to: ML, data: tx.data, from: ALICE });
+  S.estimate = 1_000_000n; // e.g. an RPC that under-estimates
+  assert.equal(BigInt((await prepareRegistration(URL_, ML, pk)).gas), REGISTER_GAS_FLOOR);
+  S.estimate = 16_000_000n; // e.g. an Arbitrum-style chain adding a large L1 data component
+  await assert.rejects(prepareRegistration(URL_, ML, pk), GasLimitError);
 });

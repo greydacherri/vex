@@ -4,7 +4,7 @@ import { sealKit, openKit } from '../lib/kit.js';
 import { keyId, simulate, hasCode, call, getBalance } from '../lib/vault.js';
 import {
   readVaultV2, prepareActionV2, prepareRegistration, isRegistered, blockTimestamp, mainKeyFromKit, RecoveryPendingError,
-  REGISTER_GAS_LIMIT,
+  REGISTER_GAS_FLOOR, TX_GAS_CAP,
 } from '../lib/vault-v2.js';
 import { detectVaultVersion, v2KitFilename, recoveryStatus, chainNow, shortHash } from '../lib/v2view.js';
 import {
@@ -79,8 +79,9 @@ export const saveMainKit = (parent, kit, text, hash, { title, lead, tag = '' }) 
 
 /** Save step for a recovery kit, with the "offline, separately" instruction. */
 export function saveRecoveryKit(parent, kit, text, key, { title, lead }) {
-  parent.append(h('div', { class: 'note warn', text: 'Store the recovery kit offline (for example on a USB stick or printed), separately from the main kit. '
-    + 'It is only for replacing a lost or stolen main key; it cannot move funds by itself.' }));
+  parent.append(h('div', { class: 'note warn', text: 'Store the recovery kit offline (for example on a USB stick or printed), separately from the main kit, and just as carefully. '
+    + 'Anyone with this file and its password can propose a new main key and take over the vault 48 hours later, unless the main key cancels in time. '
+    + 'It helps when the main key is lost (or leaked but not yet used); it cannot save the funds once someone else uses a stolen main key, because that key can empty the vault at once and cancel any recovery.' }));
   return saveKitStep(parent, { text, filename: recKitName(kit, key), title, lead });
 }
 
@@ -89,7 +90,7 @@ export async function registerStep(parent, pk, hash) {
   const url = rpcUrl();
   const ml = chain().mlDsaVerifier;
   const s = stepBox('REGISTER', 'Register the main key',
-    `One-time per key: the ML-DSA verifier stores the 1952-byte public key so later signatures are cheaper. About 13.9M gas, sent with a ${REGISTER_GAS_LIMIT.toLocaleString('en-US')} gas limit. Key ${shortHash(hash)}.`);
+    `One-time per key: the ML-DSA verifier stores the 1952-byte public key so later signatures are cheaper. About 13.9M gas. The gas limit is this network's own estimate plus 10% (at least ${REGISTER_GAS_FLOOR.toLocaleString('en-US')}); if that is above ${TX_GAS_CAP.toLocaleString('en-US')}, nothing is sent. Key ${shortHash(hash)}.`);
   parent.append(s.box);
   if (await isRegistered(url, ml, hash)) {
     s.status('ok', 'This key is already registered. Nothing to send.');
@@ -103,10 +104,12 @@ export async function registerStep(parent, pk, hash) {
     await waitClick(go);
     go.disabled = true;
     try {
-      const tx = await prepareRegistration(url, ml, pk);
+      const from = await ensureAccount();
+      s.status('info', 'Estimating gas…');
+      const tx = await prepareRegistration(url, ml, pk, { from });
       if (tx) {
         s.status('info', 'Simulating…');
-        await simulate(url, { from: await ensureAccount(), ...tx });
+        await simulate(url, { from, ...tx });
         await sendAndWait(tx, s);
       }
       if (!(await isRegistered(url, ml, hash))) throw new Error('The key is still not registered. Try again.');

@@ -53,7 +53,7 @@ export async function sendTransaction(chainId, { from, to, data, value, gas }) {
   const tx = { from, to };
   if (data) tx.data = data;
   if (value) tx.value = '0x' + BigInt(value).toString(16);
-  if (gas) tx.gas = gas; // explicit limit (register(pk) needs ~13.9M; wallets often under-estimate)
+  if (gas) tx.gas = gas; // explicit limit: register(pk) only, the RPC estimate + 10% (vault-v2.js gasLimitFor)
   return provider().request({ method: 'eth_sendTransaction', params: [tx] });
 }
 
