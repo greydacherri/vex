@@ -4,7 +4,7 @@
 2. Fund it from the faucets:
    - Robinhood Chain testnet: https://faucet.testnet.chain.robinhood.com
    - Base Sepolia: use any Base Sepolia faucet.
-3. `cd chain && cp .env.example .env`, then put the key in `.env` as `DEPLOYER_KEY=0x...`
+3. `cd chain && cp .env.example .env`, then put the key in `.env` as `DEPLOYER_KEY` (the 0x-prefixed hex key)
    (`chain/.env` is gitignored).
 4. `source .env && export DEPLOY_COMMIT=$(git rev-parse --short HEAD)`
 5. Deploy (writes `deployments/<chainId>.json`):

@@ -8,7 +8,7 @@ solc = "0.8.28"
 optimizer = true
 optimizer_runs = 1000000
 gas_limit = 4000000000 # only for test_signerMatchesVectors (full-tree derive + sign in Solidity)
-fs_permissions = [{ access = "read-write", path = "./test/vectors" }, { access = "read-write", path = "./deployments" }]
+fs_permissions = [{ access = "read-write", path = "./test/vectors" }, { access = "read-write", path = "./deployments" }, { access = "read-write", path = "./gas" }]
 
 # Reproducibility: lib/ is gitignored. Install with
 #   forge install foundry-rs/forge-std --no-git

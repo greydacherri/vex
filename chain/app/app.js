@@ -11,10 +11,12 @@ import { renderOpen } from './ui/open.js';
 import { renderDeposit, renderWithdraw } from './ui/funds.js';
 import { renderRotate, renderMigrate } from './ui/keys.js';
 import { renderScan } from './ui/scan.js';
+import { renderDocs } from './ui/docs.js';
 
 const SCREENS = {
   create: renderCreate, open: renderOpen, deposit: renderDeposit,
   withdraw: renderWithdraw, rotate: renderRotate, migrate: renderMigrate, scan: renderScan,
+  docs: renderDocs,
 };
 const $ = (id) => document.getElementById(id);
 
@@ -122,7 +124,7 @@ let current = null;
 function route(force = false) {
   let name = location.hash.slice(1) || 'create';
   if (!SCREENS[name]) name = 'create';
-  if (!state.session && !['create', 'open', 'scan'].includes(name)) name = 'open';
+  if (!state.session && !['create', 'open', 'scan', 'docs'].includes(name)) name = 'open';
   if (name === current && !force) return;
   current = name;
   for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('active', a.dataset.screen === name);

@@ -1,0 +1,36 @@
+// Docs tab: what the contracts are, the published deployments, code hashes and gas.
+// Everything numeric comes from ../proof.js, which is generated from deployments/*.json and gas/*.txt.
+// Text only (textContent); no network requests.
+import { PROOF } from '../proof.js';
+import { h, note, stepBox } from './core.js';
+
+const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const row = (k, v) => [h('dt', { text: k }), h('dd', { class: 'mono', text: v })];
+
+export function renderDocs(root) {
+  root.append(h('h2', { text: 'Docs' }),
+    note('warn', PROOF.label.charAt(0).toUpperCase() + PROOF.label.slice(1) + '.'),
+    h('p', { class: 'lead', text: 'A vault releases ETH and ERC-20 tokens only against a one-time hash-based signature (Winternitz w=16, height-10 Merkle tree, keccak256, 1024 one-time leaves). No admin, owner, proxy or upgrade function; the verifier is fixed at creation.' }));
+
+  const dep = stepBox('DEPLOYMENTS', 'Contracts and code hashes', 'Code hash is keccak256 of the deployed runtime code. Compare it with what you see on a block explorer.');
+  for (const n of PROOF.networks) {
+    const title = n.chainId === 31337 ? 'Local reference deployment (anvil, deterministic)' : n.name;
+    dep.body.append(h('h3', { text: `${title} (chain ID ${n.chainId})` }));
+    if (!n.deployed) {
+      dep.body.append(h('p', { class: 'lead', text: `Not deployed yet. Addresses will be published here from deployments/${n.chainId}.json.` }));
+      continue;
+    }
+    dep.body.append(h('div', { class: 'confirm' }, h('dl', {},
+      ...row('Factory', n.factory), ...row('Factory code hash', n.factoryCodeHash),
+      ...row('Verifier', n.verifier), ...row('Verifier code hash', n.verifierCodeHash),
+      ...row('Built from commit', n.commit))));
+  }
+  const gas = stepBox('GAS', 'Gas per action', 'Measured with gasleft() around each call in test/Gas.t.sol on a local EVM. Real testnet costs can differ (for example L2 data fees).');
+  const dl = h('dl', {}, ...PROOF.gas.flatMap((g) => row(g.label, fmt(g.gas))), ...row('Verifier verify alone (median)', fmt(PROOF.verifierVerifyMedian)));
+  gas.body.append(h('div', { class: 'confirm' }, dl));
+  const dc = h('dl', {}, ...Object.entries(PROOF.deployCost).flatMap(([k, v]) => row(`${k} deployment`, `${fmt(v.cost)} gas, ${fmt(v.size)} bytes`)));
+  gas.body.append(h('h3', { text: 'Deployment cost and size' }), h('div', { class: 'confirm' }, dc));
+  const sec = stepBox('SAFETY', 'Before you use it',
+    'Each leaf signs once; never sign from two copies of one key kit. Keep the key kit and its password backed up in more than one place: there is no recovery. Rotate before the leaves run out. Use throwaway testnet funds only.');
+  root.append(dep.box, gas.box, sec.box);
+}
