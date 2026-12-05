@@ -21,10 +21,10 @@ export const PROOF = {
       "verifier": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
       "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
       "factoryV2": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
-      "factoryV2CodeHash": "0xd5a5e6194ad8c81bd2adc130ef55b8e3d33f70662af6cb00bbe304b057c21463",
+      "factoryV2CodeHash": "0x89becd8f627c2bf1ba2825805f699b280b1904ecc28a5ff0765126c589c54bae",
       "mlDsaVerifier": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
       "mlDsaVerifierCodeHash": "0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7",
-      "commit": "b954f99"
+      "commit": "39e824c"
     }
   ],
   "gas": [

@@ -106,10 +106,10 @@ Not deployed yet. Addresses and code hashes will appear here from `deployments/8
 |---|---|---|
 | VexFactory | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` | `0xc3e65c9a22d68effdc615470a4bea633e7206d608b068786be71661d8f558342` |
 | WotsMerkleVerifier | `0x5FbDB2315678afecb367f032d93F642f64180aa3` | `0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809` |
-| VexFactoryV2 | `0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9` | `0xd5a5e6194ad8c81bd2adc130ef55b8e3d33f70662af6cb00bbe304b057c21463` |
+| VexFactoryV2 | `0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9` | `0x89becd8f627c2bf1ba2825805f699b280b1904ecc28a5ff0765126c589c54bae` |
 | MlDsa65Verifier | `0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0` | `0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7` |
 
-Built from commit `b954f99`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
+Built from commit `39e824c`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
 
 #### Gas
 
