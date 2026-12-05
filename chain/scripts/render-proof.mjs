@@ -118,7 +118,7 @@ function fnMedian(text, contract, fn) {
 
 /** Committed gas output must be plain forge stdout: no ANSI escapes, log lines or machine paths (scripts/gas-reports.sh). */
 export function assertCleanGasText(name, text) {
-  const bad = /\x1b\[|\b[A-Za-z]:[\/]|\/(Users|home)\/| (WARN|ERROR) /.exec(text);
+  const bad = /\x1b\[|\b[A-Za-z]:[\\/]|\/(Users|home)\/| (WARN|ERROR) /.exec(text);
   if (bad) throw new Error(`${name}: forge log output, escape code or machine path leaked in (${JSON.stringify(bad[0])}); regenerate with scripts/gas-reports.sh`);
   return text;
 }

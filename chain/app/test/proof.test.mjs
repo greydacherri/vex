@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { renderAll, LABEL, START, END } from '../../scripts/render-proof.mjs';
+import { renderAll, LABEL, START, END, assertCleanGasText } from '../../scripts/render-proof.mjs';
 
 const norm = (s) => s.replace(/\r\n/g, '\n');
 
@@ -55,5 +55,15 @@ test('docs make no token, price, quantum-proof, audited or mainnet claims', () =
     assert.doesNotMatch(chainPart, /x402|airdrop|\bAPY\b|price target|quantum[- ]proof|(?<!not )(?<!un)\baudited\b/i, u.pathname);
     assert.doesNotMatch(chainPart.replace(/read-only mainnet RPCs/g, ''), /mainnet/i, u.pathname);
     assert.doesNotMatch(chainPart.replace(/no presale|nothing to buy/gi, ''), /\bpresale\b/i, u.pathname);
+  }
+});
+
+test('assertCleanGasText refuses ANSI escapes, log lines and machine paths with either slash', () => {
+  assert.equal(assertCleanGasText('ok', '| f | 1 |'), '| f | 1 |');
+  const drive = 'D' + ':';
+  const esc = String.fromCharCode(27);
+  const bs = String.fromCharCode(92); // backslash
+  for (const bad of [`${esc}[0m`, `${drive}${bs}tmp${bs}x`, `${drive}/tmp/x`, '/home/x/', ' WARN x']) {
+    assert.throws(() => assertCleanGasText('bad', bad), /leaked in/, JSON.stringify(bad));
   }
 });

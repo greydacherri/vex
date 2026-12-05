@@ -40,7 +40,7 @@ function acvp(path) {
   });
 }
 
-// PKCS#8 seed-only ML-DSA-65 private key (RFC 9881): the 32-byte seed ξ.
+// PKCS#8 DER prefix for a seed-only ML-DSA-65 key (RFC 9881); the 32-byte test seed ξ follows it. No key material here.
 const PKCS8_SEED_PREFIX = Buffer.from('3034020100300b060960864801650304031204228020', 'hex');
 function keyFromSeed(seed) {
   const priv = createPrivateKey({ key: Buffer.concat([PKCS8_SEED_PREFIX, seed]), format: 'der', type: 'pkcs8' });
