@@ -20,7 +20,7 @@ export const PROOF = {
       "factoryCodeHash": "0xd7cec6e60748d5bc46121b021aa28c452647eea4ddf02ee4731bd00fefd9d161",
       "verifier": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
       "verifierCodeHash": "0x8d496beb8ac81a2daa3dc4e79a61a84f32019fcfee5bc64f76e150f2c65af250",
-      "commit": "ff3d4ad"
+      "commit": "9a34469"
     }
   ],
   "gas": [

@@ -13,3 +13,6 @@ chain/cache/
 chain/broadcast/
 chain/lib/
 chain/.env
+
+# design notes kept local (not published)
+docs/superpowers/
