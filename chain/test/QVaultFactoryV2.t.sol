@@ -28,14 +28,20 @@ contract QVaultFactoryV2Test is Test, MlDsaFixtures, TxGas {
     bytes32 hNext;
     bytes32 hUnreg;
 
+    // Test contracts compile in the restricted (via_ir) profile because they import the ML-DSA sources; the factory and the
+    // vault it embeds must be the default-profile artifacts the deploy script ships, so they are built from artifacts.
+    string constant CANON_FACTORY = "out/QVaultFactoryV2.sol/QVaultFactoryV2.json";
+    bytes canonVault;
+
     bytes32 constant PS = keccak256("factory v2 pubSeed");
     bytes32 constant RT = keccak256("factory v2 root");
 
     function setUp() public {
         vm.chainId(FIX_CHAIN_ID);
+        canonVault = vm.getCode("out/QVaultV2.sol/QVaultV2.json");
         ml = new MlDsa65Verifier();
         wots = new WotsMerkleVerifier();
-        factory = new QVaultFactoryV2(IMlDsa65Verifier(address(ml)), IPQVerifier(address(wots)));
+        factory = QVaultFactoryV2(deployCode(CANON_FACTORY, abi.encode(address(ml), address(wots))));
         meter = new GasMeter();
         (pkMain, hMain) = _fixtureKey("main");
         (pkNext, hNext) = _fixtureKey("next");
@@ -77,7 +83,7 @@ contract QVaultFactoryV2Test is Test, MlDsaFixtures, TxGas {
         address[3] memory g = _guardians();
         bytes32 salt = keccak256(abi.encode(block.chainid, hMain, PS, RT, g));
         bytes32 h = keccak256(
-            abi.encodePacked(type(QVaultV2).creationCode, abi.encode(address(ml), address(wots), hMain, PS, RT, g))
+            abi.encodePacked(canonVault, abi.encode(address(ml), address(wots), hMain, PS, RT, g))
         );
         address want = address(uint160(uint256(keccak256(abi.encodePacked(bytes1(0xff), address(factory), salt, h)))));
         assertEq(factory.predict(hMain, PS, RT, g), want);
@@ -134,7 +140,7 @@ contract QVaultFactoryV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_predictDependsOnVerifiers() public {
         address[3] memory g = _guardians();
-        QVaultFactoryV2 f2 = new QVaultFactoryV2(IMlDsa65Verifier(address(ml)), IPQVerifier(address(new WotsMerkleVerifier())));
+        QVaultFactoryV2 f2 = QVaultFactoryV2(deployCode(CANON_FACTORY, abi.encode(address(ml), address(new WotsMerkleVerifier()))));
         assertTrue(f2.predict(hMain, PS, RT, g) != factory.predict(hMain, PS, RT, g));
     }
 
@@ -177,11 +183,11 @@ contract QVaultFactoryV2Test is Test, MlDsaFixtures, TxGas {
         vm.serializeAddress(root, "guardians", _asArray(g));
         vm.serializeAddress(root, "vault", factory.predict(hMain, PS, RT, g));
         bytes32 initHash = keccak256(
-            abi.encodePacked(type(QVaultV2).creationCode, abi.encode(address(ml), address(wots), hMain, PS, RT, g))
+            abi.encodePacked(canonVault, abi.encode(address(ml), address(wots), hMain, PS, RT, g))
         );
         vm.serializeBytes32(root, "initCodeHash", initHash);
-        vm.serializeBytes32(root, "creationCodeHash", keccak256(type(QVaultV2).creationCode));
-        string memory out = vm.serializeBytes(root, "creationCode", type(QVaultV2).creationCode);
+        vm.serializeBytes32(root, "creationCodeHash", keccak256(canonVault));
+        string memory out = vm.serializeBytes(root, "creationCode", canonVault);
         vm.writeJson(out, "./test/vectors/create2-v2.json");
     }
 

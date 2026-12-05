@@ -2,42 +2,45 @@
 pragma solidity 0.8.37;
 
 import {Script, console} from "forge-std/Script.sol";
-import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {MlDsa65Verifier} from "../src/verifiers/MlDsa65Verifier.sol";
-import {QVaultFactory} from "../src/QVaultFactory.sol";
-import {QVaultFactoryV2} from "../src/QVaultFactoryV2.sol";
-import {IPQVerifier} from "../src/interfaces/IPQVerifier.sol";
-import {IMlDsa65Verifier} from "../src/interfaces/IMlDsa65Verifier.sol";
 
+/// @dev This script imports the ML-DSA sources, so Foundry compiles its whole unit with the restricted via_ir profile.
+/// Contracts that are configured for the default profile are therefore NOT built with `new` here (that would embed
+/// via_ir code in the script): they are deployed from their own default-profile artifacts in out/, so the deployed
+/// runtime code equals the canonical per-contract build. scripts/check-deployment.mjs re-checks that against the chain.
 contract Deploy is Script {
+    string constant WOTS = "out/WotsMerkleVerifier.sol/WotsMerkleVerifier.json";
+    string constant FACTORY = "out/QVaultFactory.sol/QVaultFactory.json";
+    string constant FACTORY_V2 = "out/QVaultFactoryV2.sol/QVaultFactoryV2.json";
+
     function run() external {
         uint256 key = vm.envUint("DEPLOYER_KEY");
         string memory commit = vm.envOr("DEPLOY_COMMIT", string("unknown"));
 
         vm.startBroadcast(key);
         // Stage-1 contracts first so their addresses do not move.
-        WotsMerkleVerifier verifier = new WotsMerkleVerifier();
-        QVaultFactory factory = new QVaultFactory(IPQVerifier(address(verifier)));
+        address verifier = vm.deployCode(WOTS);
+        address factory = vm.deployCode(FACTORY, abi.encode(verifier));
         // Stage 2. The ML-DSA verifier's constructor deploys its key factory (one transaction, under the 16,777,216 cap).
         MlDsa65Verifier mlDsa = new MlDsa65Verifier();
-        QVaultFactoryV2 factoryV2 = new QVaultFactoryV2(IMlDsa65Verifier(address(mlDsa)), IPQVerifier(address(verifier)));
+        address factoryV2 = vm.deployCode(FACTORY_V2, abi.encode(address(mlDsa), verifier));
         vm.stopBroadcast();
 
-        console.log("verifier   ", address(verifier));
-        console.log("factory    ", address(factory));
+        console.log("verifier   ", verifier);
+        console.log("factory    ", factory);
         console.log("mlDsa      ", address(mlDsa));
-        console.log("factoryV2  ", address(factoryV2));
+        console.log("factoryV2  ", factoryV2);
 
         string memory o = "deployment";
         vm.serializeUint(o, "chainId", block.chainid);
-        vm.serializeAddress(o, "verifier", address(verifier));
-        vm.serializeAddress(o, "factory", address(factory));
-        vm.serializeBytes32(o, "verifierCodeHash", keccak256(address(verifier).code));
-        vm.serializeBytes32(o, "factoryCodeHash", keccak256(address(factory).code));
+        vm.serializeAddress(o, "verifier", verifier);
+        vm.serializeAddress(o, "factory", factory);
+        vm.serializeBytes32(o, "verifierCodeHash", verifier.codehash);
+        vm.serializeBytes32(o, "factoryCodeHash", factory.codehash);
         vm.serializeAddress(o, "mlDsaVerifier", address(mlDsa));
-        vm.serializeAddress(o, "factoryV2", address(factoryV2));
-        vm.serializeBytes32(o, "mlDsaVerifierCodeHash", keccak256(address(mlDsa).code));
-        vm.serializeBytes32(o, "factoryV2CodeHash", keccak256(address(factoryV2).code));
+        vm.serializeAddress(o, "factoryV2", factoryV2);
+        vm.serializeBytes32(o, "mlDsaVerifierCodeHash", address(mlDsa).codehash);
+        vm.serializeBytes32(o, "factoryV2CodeHash", factoryV2.codehash);
         string memory json = vm.serializeString(o, "commit", commit);
         vm.writeJson(json, string.concat("./deployments/", vm.toString(block.chainid), ".json"));
     }
