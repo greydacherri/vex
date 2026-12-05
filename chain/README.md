@@ -109,7 +109,7 @@ Not deployed yet. Addresses and code hashes will appear here from `deployments/8
 | VexFactoryV2 | `0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9` | `0x89becd8f627c2bf1ba2825805f699b280b1904ecc28a5ff0765126c589c54bae` |
 | MlDsa65Verifier | `0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0` | `0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7` |
 
-Built from commit `39e824c`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
+Built from commit `3e84736`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
 
 #### Gas
 
