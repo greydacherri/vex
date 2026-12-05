@@ -1,4 +1,4 @@
-// QK1 key kit: PBKDF2-HMAC-SHA256 -> AES-256-GCM, same construction as the offline page's QV1 backup.
+// QK1 key kit: PBKDF2-HMAC-SHA256 -> AES-256-GCM, same construction as the QV1 backup format of the separate QVAULT offline page.
 const PREFIX = 'QK1';
 const ITER = 600000;
 const enc = new TextEncoder();
