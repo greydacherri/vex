@@ -6,7 +6,7 @@ import {IMlDsa65Verifier} from "../../src/interfaces/IMlDsa65Verifier.sol";
 /// @notice TEST ONLY. An IMlDsa65Verifier that accepts any 3309-byte "signature" for a registered key, so a test can
 /// issue as many main-key actions as it likes without precomputed ML-DSA signatures. It checks nothing about the
 /// signature: tests that use it are about something else (the roles invariant), and signature binding stays covered
-/// by the tests that run on the real MlDsa65Verifier (KeycoveV2Test, the stage-2 invariant).
+/// by the tests that run on the real MlDsa65Verifier (VexV2Test, the stage-2 invariant).
 contract AcceptRegisteredMlDsa is IMlDsa65Verifier {
     mapping(bytes32 pkHash => bool) internal _registered;
 

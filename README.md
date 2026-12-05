@@ -1,8 +1,8 @@
-# Keycove
+# Vex
 
 An offline seed-phrase vault for the quantum era, in a single HTML file.
 
-Keycove encrypts a seed phrase inside your browser with AES-256-GCM, under a key derived from your password with PBKDF2-HMAC-SHA256 (600,000 rounds). It also tells you which Bitcoin address types already expose their public key, the one thing a quantum attack needs.
+Vex encrypts a seed phrase inside your browser with AES-256-GCM, under a key derived from your password with PBKDF2-HMAC-SHA256 (600,000 rounds). It also tells you which Bitcoin address types already expose their public key, the one thing a quantum attack needs.
 
 - One file: `index.html`. No server, no build step, no dependencies.
 - No network: the page declares `connect-src 'none'`, so the browser blocks every request it might make.
@@ -61,7 +61,7 @@ Run `./make-sums.ps1` after the final edit to `index.html`, commit `SHA256SUMS.t
 
 Not financial advice. Use at your own risk.
 
-## Keycove (testnet)
+## Vex (testnet)
 
 A separate project in `chain/`: a vault contract for EVM testnets whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA, with a static web app. Stage 2 adds a V2 vault whose main key is ML-DSA-65 (FIPS 204), designed to resist quantum attacks (not a guarantee), with a hash-based recovery key and guardians that are ordinary wallets; any key change by recovery or guardians waits 48 hours and the main key can cancel it. The ML-DSA verifier it uses is vendored third-party code and is unaudited. It does not change the offline page above. There is no token, no presale and nothing to buy. Experimental · not audited · testnet only.
 
@@ -90,9 +90,9 @@ Not deployed yet. Addresses and code hashes will appear here from `chain/deploym
 
 | Contract | Address | Code hash (keccak256 of runtime code) |
 |---|---|---|
-| KeycoveFactory | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` | `0xc2704d7d87c2f57c17226775577b07c5ea6d378c6e65a58dc79586c7234ac11c` |
+| VexFactory | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` | `0xc2704d7d87c2f57c17226775577b07c5ea6d378c6e65a58dc79586c7234ac11c` |
 | WotsMerkleVerifier | `0x5FbDB2315678afecb367f032d93F642f64180aa3` | `0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809` |
-| KeycoveFactoryV2 | `0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9` | `0x5625e07a099193a4937d7d94d53bcf5177cc2d470378e797c6d53d266ee63f33` |
+| VexFactoryV2 | `0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9` | `0x5625e07a099193a4937d7d94d53bcf5177cc2d470378e797c6d53d266ee63f33` |
 | MlDsa65Verifier | `0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0` | `0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7` |
 
 Built from commit `464ea9e`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
@@ -104,36 +104,36 @@ Built from commit `464ea9e`. Anvil deploys from the default dev account are dete
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
 | Factory `create` (new vault) | 647,468 | 669,556 |
-| `execute` TransferETH | 186,151 | 247,735 |
-| `execute` TransferERC20 | 184,900 | 246,828 |
-| `execute` RotateKey | 201,512 | 263,744 |
-| `execute` Migrate (ETH + 1 token) | 199,194 | 261,442 |
-| Verifier `verify` alone (median, `chain/gas/verifier.txt`) | 120,596 | n/a |
+| `execute` TransferETH | 189,811 | 251,371 |
+| `execute` TransferERC20 | 186,730 | 248,586 |
+| `execute` RotateKey | 192,362 | 254,606 |
+| `execute` Migrate (ETH + 1 token) | 197,364 | 259,576 |
+| Verifier `verify` alone (median, `chain/gas/verifier.txt`) | 118,421 | n/a |
 
 **Stage 2 (V2: ML-DSA-65 main key)**
 
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
-| ML-DSA `register` (once per main key) | 13,857,898 | 13,910,354 |
-| Factory V2 `create` (new vault) | 3,554,455 | 3,577,499 |
-| `execute` TransferETH | 3,740,334 | 3,846,490 |
-| `execute` TransferERC20 | 3,739,610 | 3,845,978 |
-| `execute` RotateMain | 3,744,359 | 3,850,819 |
-| `execute` Migrate (ETH + 2 tokens) | 3,812,899 | 3,919,583 |
-| `execute` SetRecovery | 3,787,322 | 3,894,198 |
-| `execute` SetGuardians | 3,745,008 | 3,851,460 |
-| `execute` CancelRecovery (one pending) | 3,739,684 | 3,845,632 |
-| `proposeRecovery` (recovery key) | 205,248 | 266,500 |
+| ML-DSA `register` (once per main key) | 13,867,640 | 13,920,144 |
+| Factory V2 `create` (new vault) | 3,554,455 | 3,577,511 |
+| `execute` TransferETH | 3,740,862 | 3,847,054 |
+| `execute` TransferERC20 | 3,737,843 | 3,844,139 |
+| `execute` RotateMain | 3,743,971 | 3,850,407 |
+| `execute` Migrate (ETH + 2 tokens) | 3,811,637 | 3,918,213 |
+| `execute` SetRecovery | 3,789,357 | 3,896,365 |
+| `execute` SetGuardians | 3,743,593 | 3,849,877 |
+| `execute` CancelRecovery (one pending) | 3,738,797 | 3,844,649 |
+| `proposeRecovery` (recovery key) | 212,568 | 273,904 |
 | `approveRecovery` (first guardian) | 46,380 | 67,956 |
 | `approveRecovery` (second guardian, starts the wait) | 73,351 | 94,927 |
 | `finalizeRecovery` (after 48 h) | 52,378 | 73,442 |
 
-Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/gas/actions/*.txt`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of `KeycoveV2` and `KeycoveFactoryV2` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 `execute` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
+Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/gas/actions/*.txt`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of `VexV2` and `VexFactoryV2` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 `execute` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
 
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|
-| Keycove | 1,109,783 | 4,917 |
-| KeycoveFactory | 1,336,389 | 6,134 |
+| Vex | 1,109,795 | 4,917 |
+| VexFactory | 1,336,425 | 6,134 |
 | WotsMerkleVerifier | 320,345 | 1,266 |
 
 Real testnet costs can differ (for example L2 data fees).

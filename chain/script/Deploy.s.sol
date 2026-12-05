@@ -10,8 +10,8 @@ import {MlDsa65Verifier} from "../src/verifiers/MlDsa65Verifier.sol";
 /// runtime code equals the canonical per-contract build. scripts/check-deployment.mjs re-checks that against the chain.
 contract Deploy is Script {
     string constant WOTS = "out/WotsMerkleVerifier.sol/WotsMerkleVerifier.json";
-    string constant FACTORY = "out/KeycoveFactory.sol/KeycoveFactory.json";
-    string constant FACTORY_V2 = "out/KeycoveFactoryV2.sol/KeycoveFactoryV2.json";
+    string constant FACTORY = "out/VexFactory.sol/VexFactory.json";
+    string constant FACTORY_V2 = "out/VexFactoryV2.sol/VexFactoryV2.json";
 
     function run() external {
         uint256 key = vm.envUint("DEPLOYER_KEY");

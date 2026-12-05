@@ -2,9 +2,9 @@
 //   - README.md (repo root)          between <!-- proof:start --> and <!-- proof:end -->
 //   - chain/README.md                between the same markers
 //   - chain/app/proof.js             generated module read by the app's Docs tab
-//   - chain/app/lib/create2-params.js Keycove creation code, pinned for the app's local CREATE2 check
+//   - chain/app/lib/create2-params.js Vex creation code, pinned for the app's local CREATE2 check
 //                                    (from chain/test/vectors/create2.json, written by forge test)
-//   - chain/app/lib/create2-v2-params.js KeycoveV2 creation code (from chain/test/vectors/create2-v2.json)
+//   - chain/app/lib/create2-v2-params.js VexV2 creation code (from chain/test/vectors/create2-v2.json)
 // Sources: chain/deployments/*.json, chain/gas/actions/*.txt (stage 1 and v2_*, from test/Gas.t.sol), chain/gas/vault.txt,
 // chain/gas/verifier.txt, and the VERSION/LICENSE files of the vendored code (src/vendor/mldsa, app/vendor/*).
 // Nothing is typed by hand. After a testnet deploy writes deployments/<chainId>.json, run:
@@ -145,8 +145,8 @@ export function collect() {
   });
   const verifierVerify = fnMedian(verTxt, 'WotsMerkleVerifier', 'verify');
   const deployCost = {
-    Keycove: reportRow(vaultTxt, 'Keycove'),
-    KeycoveFactory: reportRow(vaultTxt, 'KeycoveFactory'),
+    Vex: reportRow(vaultTxt, 'Vex'),
+    VexFactory: reportRow(vaultTxt, 'VexFactory'),
     WotsMerkleVerifier: reportRow(verTxt, 'WotsMerkleVerifier'),
   };
   return { nets, gas, gasV2, verifierVerify, deployCost, provenance: loadProvenance() };
@@ -166,9 +166,9 @@ function markdown(c, prefix) {
     }
     const d = n.deployment;
     L.push('| Contract | Address | Code hash (keccak256 of runtime code) |', '|---|---|---|');
-    L.push(`| KeycoveFactory | \`${d.factory}\` | \`${d.factoryCodeHash}\` |`);
+    L.push(`| VexFactory | \`${d.factory}\` | \`${d.factoryCodeHash}\` |`);
     L.push(`| WotsMerkleVerifier | \`${d.verifier}\` | \`${d.verifierCodeHash}\` |`);
-    if (d.factoryV2) L.push(`| KeycoveFactoryV2 | \`${d.factoryV2}\` | \`${d.factoryV2CodeHash}\` |`);
+    if (d.factoryV2) L.push(`| VexFactoryV2 | \`${d.factoryV2}\` | \`${d.factoryV2CodeHash}\` |`);
     if (d.mlDsaVerifier) L.push(`| MlDsa65Verifier | \`${d.mlDsaVerifier}\` | \`${d.mlDsaVerifierCodeHash}\` |`);
     L.push('');
     L.push(`Built from commit \`${d.commit}\`.${n.local ? ' Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.' : ''}`, '');
@@ -181,7 +181,7 @@ function markdown(c, prefix) {
   L.push('**Stage 2 (V2: ML-DSA-65 main key)**', '');
   L.push('| Action | Execution gas | Approx. full transaction gas |', '|---|---|---|');
   for (const g of c.gasV2) L.push(`| ${g.mdLabel} | ${fmt(g.exec)} | ${fmt(g.tx)} |`);
-  L.push('', `Each action is measured in its own test (\`${prefix}test/Gas.t.sol\`, output \`${prefix}gas/actions/*.txt\`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of \`KeycoveV2\` and \`KeycoveFactoryV2\` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 \`execute\` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about ${(Number(c.gasV2[0].tx) / 1e6).toFixed(1)}M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from \`forge test --gas-report\` (\`${prefix}gas/vault.txt\`, \`${prefix}gas/verifier.txt\`):`, '');
+  L.push('', `Each action is measured in its own test (\`${prefix}test/Gas.t.sol\`, output \`${prefix}gas/actions/*.txt\`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of \`VexV2\` and \`VexFactoryV2\` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 \`execute\` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about ${(Number(c.gasV2[0].tx) / 1e6).toFixed(1)}M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from \`forge test --gas-report\` (\`${prefix}gas/vault.txt\`, \`${prefix}gas/verifier.txt\`):`, '');
   L.push('| Contract | Deployment gas | Size (bytes) |', '|---|---|---|');
   for (const [name, r] of Object.entries(c.deployCost)) L.push(`| ${name} | ${fmt(r.cost)} | ${fmt(r.size)} |`);
   L.push('', 'Real testnet costs can differ (for example L2 data fees).', '');
@@ -207,7 +207,7 @@ function proofModule(c) {
   return `// GENERATED by chain/scripts/render-proof.mjs from deployments/*.json and gas/*.txt. Do not edit.\nexport const PROOF = ${JSON.stringify(data, null, 2)};\n`;
 }
 
-/** Keycove creation code for the app's local CREATE2 address computation (app/lib/create2.js). */
+/** Vex creation code for the app's local CREATE2 address computation (app/lib/create2.js). */
 function create2Module() {
   const v = JSON.parse(read(at(CHAIN_DIR, 'test/vectors/create2.json')));
   if (!/^0x[0-9a-fA-F]+$/.test(v.creationCode) || !/^0x[0-9a-fA-F]{64}$/.test(v.creationCodeHash)) {
@@ -215,14 +215,14 @@ function create2Module() {
   }
   return [
     '// GENERATED by chain/scripts/render-proof.mjs from test/vectors/create2.json (forge test_exportCreate2Vector). Do not edit.',
-    "// Keycove creation code: the app computes vault addresses with it and refuses when the RPC's factory.predict differs.",
-    `export const KEYCOVE_CREATION_CODE_HASH = '${v.creationCodeHash.toLowerCase()}';`,
-    `export const KEYCOVE_CREATION_CODE = '${v.creationCode.toLowerCase()}';`,
+    "// Vex creation code: the app computes vault addresses with it and refuses when the RPC's factory.predict differs.",
+    `export const VEX_CREATION_CODE_HASH = '${v.creationCodeHash.toLowerCase()}';`,
+    `export const VEX_CREATION_CODE = '${v.creationCode.toLowerCase()}';`,
     '',
   ].join('\n');
 }
 
-/** KeycoveV2 creation code for the app's local CREATE2 address computation. */
+/** VexV2 creation code for the app's local CREATE2 address computation. */
 function create2V2Module() {
   const v = JSON.parse(read(at(CHAIN_DIR, 'test/vectors/create2-v2.json')));
   if (!/^0x[0-9a-fA-F]+$/.test(v.creationCode) || !/^0x[0-9a-fA-F]{64}$/.test(v.creationCodeHash)) {
@@ -230,9 +230,9 @@ function create2V2Module() {
   }
   return [
     '// GENERATED by chain/scripts/render-proof.mjs from test/vectors/create2-v2.json (forge test_exportCreate2VectorV2). Do not edit.',
-    "// KeycoveV2 creation code: the app computes V2 vault addresses with it and refuses when the RPC's factoryV2.predict differs.",
-    `export const KEYCOVE_V2_CREATION_CODE_HASH = '${v.creationCodeHash.toLowerCase()}';`,
-    `export const KEYCOVE_V2_CREATION_CODE = '${v.creationCode.toLowerCase()}';`,
+    "// VexV2 creation code: the app computes V2 vault addresses with it and refuses when the RPC's factoryV2.predict differs.",
+    `export const VEX_V2_CREATION_CODE_HASH = '${v.creationCodeHash.toLowerCase()}';`,
+    `export const VEX_V2_CREATION_CODE = '${v.creationCode.toLowerCase()}';`,
     '',
   ].join('\n');
 }

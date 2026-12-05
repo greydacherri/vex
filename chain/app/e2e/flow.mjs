@@ -65,7 +65,7 @@ async function main() {
   const key = derive(seed);
   const vault = await predictVault(URL, NET, key.pubSeed, key.root);
   let sealed = { key, text: await sealKit(freshKit(CHAIN_ID, vault, seed), PW) };
-  assert.match(sealed.text, /^KC1\.600000\./);
+  assert.match(sealed.text, /^VX1\.600000\./);
   await send({ from: dev, to: factory, data: encodeCreate(key.pubSeed, key.root) });
   assert.ok(await hasCode(URL, vault));
   const st0 = await readVault(URL, vault);

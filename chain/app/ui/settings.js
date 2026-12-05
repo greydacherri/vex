@@ -100,7 +100,7 @@ async function rotateMain(parent, ctx) {
 
 export function renderSettings(root, ctx) {
   const s = state.session;
-  root.append(h('h2', { text: 'Settings' }), h('div', { class: 'note warn', text: `Keycove V2 is ${LABEL}.` }),
+  root.append(h('h2', { text: 'Settings' }), h('div', { class: 'note warn', text: `Vex V2 is ${LABEL}.` }),
     h('p', { class: 'lead', text: 'Each change below is one main-key action. New key kits are downloaded before anything is sent.' }));
   if (!isV2(s)) { root.append(h('div', { class: 'note bad', text: 'Open a V2 vault with its main kit first.' })); return; }
   if (s.retired) { root.append(h('div', { class: 'note bad', text: s.retired })); return; }

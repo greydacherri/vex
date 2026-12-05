@@ -2,17 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { computeVaultAddress, vaultSalt } from '../lib/create2.js';
-import { KEYCOVE_CREATION_CODE, KEYCOVE_CREATION_CODE_HASH } from '../lib/create2-params.js';
+import { VEX_CREATION_CODE, VEX_CREATION_CODE_HASH } from '../lib/create2-params.js';
 import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 import { bytesToHex, hexToBytes } from '../lib/signer.js';
 
-// Exported by forge: test_exportCreate2Vector in chain/test/Keycove.t.sol.
+// Exported by forge: test_exportCreate2Vector in chain/test/Vex.t.sol.
 const V = JSON.parse(readFileSync(new URL('../../test/vectors/create2.json', import.meta.url), 'utf8'));
 
-test('pinned Keycove creation code equals the forge export', () => {
-  assert.equal(KEYCOVE_CREATION_CODE.toLowerCase(), V.creationCode.toLowerCase());
-  assert.equal(KEYCOVE_CREATION_CODE_HASH.toLowerCase(), V.creationCodeHash.toLowerCase());
-  assert.equal(bytesToHex(keccak_256(hexToBytes(KEYCOVE_CREATION_CODE))), KEYCOVE_CREATION_CODE_HASH);
+test('pinned Vex creation code equals the forge export', () => {
+  assert.equal(VEX_CREATION_CODE.toLowerCase(), V.creationCode.toLowerCase());
+  assert.equal(VEX_CREATION_CODE_HASH.toLowerCase(), V.creationCodeHash.toLowerCase());
+  assert.equal(bytesToHex(keccak_256(hexToBytes(VEX_CREATION_CODE))), VEX_CREATION_CODE_HASH);
 });
 
 test('local CREATE2 address equals the factory predict() from forge', () => {

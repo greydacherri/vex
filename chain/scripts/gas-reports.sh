@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 forge test --color never --match-test test_vectorsVerify --gas-report 2>/dev/null > gas/verifier.txt
-forge test --color never --match-contract '^(KeycoveTest|KeycoveInvariantTest|WotsMerkleVerifierTest)$' --gas-report 2>/dev/null > gas/vault.txt
+forge test --color never --match-contract '^(VexTest|VexInvariantTest|WotsMerkleVerifierTest)$' --gas-report 2>/dev/null > gas/vault.txt
 
 esc=$(printf '\033')
 if grep -n -E "${esc}\[|[A-Za-z]:[\\/]|/(Users|home)/| (WARN|ERROR) " gas/verifier.txt gas/vault.txt; then

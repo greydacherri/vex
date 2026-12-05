@@ -9,7 +9,7 @@ const kit = {
 
 test('seal/open round-trip and format', async () => {
   const t = await sealKit(kit, 'correct horse');
-  assert.match(t, /^KC1\.600000\.[\w-]{22}\.[\w-]{16}\.[\w-]+$/);
+  assert.match(t, /^VX1\.600000\.[\w-]{22}\.[\w-]{16}\.[\w-]+$/);
   assert.deepEqual(await openKit(t, 'correct horse'), kit);
 });
 
@@ -31,12 +31,16 @@ test('malformed text -> KitFormatError', async () => {
   await assert.rejects(openKit(t.replace('.600000.', '.5.'), 'pw'), KitFormatError);
 });
 
-test('an old QK1 kit is refused with a message that names the new KC1 prefix', async () => {
+test('old QK1 and KC1 kits are refused with a message that names the new VX1 prefix', async () => {
   const t = await sealKit(kit, 'pw');
-  const old = 'QK1' + t.slice(3);
-  await assert.rejects(openKit(old, 'pw'), (e) => e instanceof KitFormatError && e.message === OLD_KIT_MESSAGE);
-  await assert.rejects(openKit(' QK1.600000.x', 'pw'), (e) => e instanceof KitFormatError && e.message === OLD_KIT_MESSAGE);
-  assert.equal(OLD_KIT_MESSAGE, 'This is an old QK1 kit; Keycove kits start with KC1.');
+  const isOld = (e) => e instanceof KitFormatError && e.message === OLD_KIT_MESSAGE;
+  for (const prefix of ['QK1', 'KC1']) {
+    await assert.rejects(openKit(prefix + t.slice(3), 'pw'), isOld);
+    await assert.rejects(openKit(` ${prefix}.600000.x`, 'pw'), isOld);
+  }
+  // a VX1 kit that fails for another reason keeps the generic format error
+  await assert.rejects(openKit(t.slice(0, 40), 'pw'), (e) => e instanceof KitFormatError && e.message !== OLD_KIT_MESSAGE);
+  assert.equal(OLD_KIT_MESSAGE, 'This kit uses an old format (QK1/KC1); Vex kits start with VX1.');
 });
 
 test('tampered ciphertext fails as password error', async () => {

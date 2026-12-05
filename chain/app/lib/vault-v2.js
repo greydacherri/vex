@@ -1,4 +1,4 @@
-// On-chain reads for KeycoveV2 / KeycoveFactoryV2 / MlDsa65Verifier over JSON-RPC, and the pipelines that turn a
+// On-chain reads for VexV2 / VexFactoryV2 / MlDsa65Verifier over JSON-RPC, and the pipelines that turn a
 // main-key action or a recovery-key proposal into signed calldata. Used by the app and by e2e/flow-v2.mjs, so both
 // run the same checks. (Kept apart from vault.js, the stage-1 module, so neither grows past a readable size.)
 //
@@ -41,7 +41,7 @@ const ZERO_ADDR = '0x' + '00'.repeat(20);
 export const REGISTER_GAS_FLOOR = 15_000_000n;
 export const TX_GAS_CAP = 16_777_216n;
 export const GAS_MARGIN_PERCENT = 10n;
-/** KeycoveV2.RECOVERY_DELAY, seconds. */
+/** VexV2.RECOVERY_DELAY, seconds. */
 export const RECOVERY_DELAY = 48n * 3600n;
 
 export class RecoveryPendingError extends Error {
@@ -85,7 +85,7 @@ export async function isRegistered(url, mlDsaVerifier, pkHash, block = 'latest')
 }
 
 /**
- * KeycoveV2 state at one block (a pinned number keeps all reads consistent; 'latest' is resolved first).
+ * VexV2 state at one block (a pinned number keeps all reads consistent; 'latest' is resolved first).
  * `recHighestUsed` is the highest used leaf of the CURRENT recovery key (-1 if none), from the 4 recUsedBitmap words
  * recoveryEpoch*4 .. recoveryEpoch*4+3. `pending.eta === 0n` means nothing is pending.
  */

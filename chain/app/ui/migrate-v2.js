@@ -10,7 +10,7 @@ import { newV2Vault, deployV2 } from './create-v2.js';
 import { parseTokens } from './keys.js';
 
 export function renderMigrateV2(root, ctx) {
-  root.append(h('h2', { text: 'Migrate' }), h('div', { class: 'note warn', text: `Keycove V2 is ${LABEL}.` }),
+  root.append(h('h2', { text: 'Migrate' }), h('div', { class: 'note warn', text: `Vex V2 is ${LABEL}.` }),
     h('p', { class: 'lead', text: 'Move all ETH and the listed tokens to a brand-new V2 vault with fresh main and recovery keys. One main-key action.' }));
   const old = state.session;
   if (old.retired) { root.append(h('div', { class: 'note bad', text: old.retired })); return; }

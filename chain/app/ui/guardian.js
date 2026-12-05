@@ -43,7 +43,7 @@ function show(out, vault, hash, account, r) {
 }
 
 export function renderGuardian(root) {
-  root.append(h('h2', { text: 'Guardian' }), h('div', { class: 'note warn', text: `Keycove V2 is ${LABEL}.` }),
+  root.append(h('h2', { text: 'Guardian' }), h('div', { class: 'note warn', text: `Vex V2 is ${LABEL}.` }),
     h('p', { class: 'lead', text: 'For guardians of a V2 vault. Approve a new main key only if the vault owner asked you to, through a channel you trust, and the key hash below matches what they gave you.' }),
     h('div', { class: 'note warn', text: ECDSA_NOTE }));
   if (!v2Ready()) { root.append(h('div', { class: 'note warn', text: `V2 vaults are not deployed yet on ${chain().name}.` })); return; }

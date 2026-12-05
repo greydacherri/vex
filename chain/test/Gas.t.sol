@@ -2,14 +2,14 @@
 pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
-import {Keycove} from "../src/Keycove.sol";
-import {KeycoveFactory} from "../src/KeycoveFactory.sol";
+import {Vex} from "../src/Vex.sol";
+import {VexFactory} from "../src/VexFactory.sol";
 import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {IPQVerifier} from "../src/interfaces/IPQVerifier.sol";
-import {KeycoveV2} from "../src/KeycoveV2.sol";
-import {KeycoveFactoryV2} from "../src/KeycoveFactoryV2.sol";
+import {VexV2} from "../src/VexV2.sol";
+import {VexFactoryV2} from "../src/VexFactoryV2.sol";
 import {MlDsa65Verifier} from "../src/verifiers/MlDsa65Verifier.sol";
 import {NoReturnERC20} from "./mocks/NoReturnERC20.sol";
 import {MlDsaFixtures} from "./utils/MlDsaFixtures.sol";
@@ -39,7 +39,7 @@ contract Nop {
     }
 }
 
-/// @notice Measures gas per action for stage 1 (Keycove) as a transaction would pay it. Each action is its own test function.
+/// @notice Measures gas per action for stage 1 (Vex) as a transaction would pay it. Each action is its own test function.
 ///
 /// Method. forge runs with isolate = true: a state-changing call made directly from a test body is run as its own
 /// transaction, and a gasleft() delta around it is the gas of that WHOLE transaction (21,000 base cost + calldata, or the
@@ -59,32 +59,32 @@ contract Nop {
 /// (test_callsFromTestStartCold). Warmth inside the measured call (e.g. the verifier called twice) is real and included.
 /// Output: gas/actions/<name>.txt, one `name value` per line, rendered into the docs by scripts/render-proof.mjs.
 contract GasTest is Test, TxGas {
-    bytes32 constant SEED = keccak256("keycove gas seed");
-    bytes32 constant SEED2 = keccak256("keycove gas seed 2");
+    bytes32 constant SEED = keccak256("vex gas seed");
+    bytes32 constant SEED2 = keccak256("vex gas seed 2");
 
-    KeycoveFactory factory;
+    VexFactory factory;
     SparseWotsTree tree;
     SparseWotsTree nextTree;
-    Keycove vault;
+    Vex vault;
     MockERC20 token;
     address newVault;
     address alice = address(0xA11CE);
-    Keycove flatVault; // same Keycove code, constant-cost verifier (see AcceptAllVerifier)
+    Vex flatVault; // same Vex code, constant-cost verifier (see AcceptAllVerifier)
     GasMeter meter;
 
     function setUp() public {
         vm.chainId(46630);
         meter = new GasMeter();
-        factory = new KeycoveFactory(new WotsMerkleVerifier());
+        factory = new VexFactory(new WotsMerkleVerifier());
         uint32[] memory leaves = new uint32[](1);
         tree = new SparseWotsTree(SEED, leaves);
         nextTree = new SparseWotsTree(SEED2, leaves);
-        vault = Keycove(payable(factory.create(tree.pubSeed(), tree.root())));
+        vault = Vex(payable(factory.create(tree.pubSeed(), tree.root())));
         vm.deal(address(vault), 10 ether);
         token = new MockERC20();
         token.mint(address(vault), 100e18);
         newVault = factory.create(keccak256("new ps"), keccak256("new root"));
-        flatVault = new Keycove(new AcceptAllVerifier(), tree.pubSeed(), tree.root());
+        flatVault = new Vex(new AcceptAllVerifier(), tree.pubSeed(), tree.root());
         vm.deal(address(flatVault), 10 ether);
         token.mint(address(flatVault), 100e18);
     }
@@ -104,7 +104,7 @@ contract GasTest is Test, TxGas {
 
     function _run(string memory name, uint8 kind, bytes memory params) internal {
         bytes memory sig = tree.signLeaf(0, vault.digest(kind, params));
-        _measure(name, address(vault), abi.encodeCall(Keycove.execute, (kind, params, sig)));
+        _measure(name, address(vault), abi.encodeCall(Vex.execute, (kind, params, sig)));
     }
 
     /// @dev Pins the finding behind the method: a state-changing call straight from the test body is a whole
@@ -136,7 +136,7 @@ contract GasTest is Test, TxGas {
     function test_gasFactoryCreate() public {
         bytes32 ps = keccak256("gas ps");
         bytes32 rt = keccak256("gas root");
-        _measure("factory_create", address(factory), abi.encodeCall(KeycoveFactory.create, (ps, rt)));
+        _measure("factory_create", address(factory), abi.encodeCall(VexFactory.create, (ps, rt)));
     }
 
     function test_gasTransferETH() public {
@@ -178,10 +178,10 @@ contract GasTest is Test, TxGas {
     }
 }
 
-/// @notice The same measurements for stage 2 (KeycoveV2, KeycoveFactoryV2, ML-DSA register), written to
+/// @notice The same measurements for stage 2 (VexV2, VexFactoryV2, ML-DSA register), written to
 /// gas/actions/v2_<name>.txt with the method described on GasTest.
 ///
-/// Canonical code. This file imports the via_ir-restricted ML-DSA sources, so forge compiles KeycoveV2 and KeycoveFactoryV2
+/// Canonical code. This file imports the via_ir-restricted ML-DSA sources, so forge compiles VexV2 and VexFactoryV2
 /// as seen from here in the `mldsa` profile. Those are not the contracts that ship, so they are NOT deployed from their
 /// imported types: the vault and the factory come from the default-profile artifacts (out/*.json), exactly as the deploy
 /// script ships them. (The ML-DSA verifier is always built with via_ir, as upstream does.)
@@ -189,16 +189,16 @@ contract GasTest is Test, TxGas {
 /// Signatures come from test/vectors/v2-fixtures.json (ML-DSA-65 main key, signed in JS for a vault at FIX_VAULT) and
 /// from the sparse recovery tree "rec0" (signed in Solidity). Every fixture is checked against the vault's own digest.
 contract GasV2Test is Test, MlDsaFixtures, TxGas {
-    string constant CANON_VAULT = "out/KeycoveV2.sol/KeycoveV2.json";
-    string constant CANON_FACTORY = "out/KeycoveFactoryV2.sol/KeycoveFactoryV2.json";
+    string constant CANON_VAULT = "out/VexV2.sol/VexV2.json";
+    string constant CANON_FACTORY = "out/VexFactoryV2.sol/VexFactoryV2.json";
     uint256 constant T0 = 1_700_000_000;
     uint64 constant DELAY = 48 hours;
 
     MlDsa65Verifier ml;
     WotsMerkleVerifier wots;
     GasMeter meter;
-    KeycoveV2 vault;
-    KeycoveFactoryV2 factory;
+    VexV2 vault;
+    VexFactoryV2 factory;
     SparseWotsTree rec0;
     bytes32 recSeed;
     bytes32 recRoot;
@@ -229,13 +229,13 @@ contract GasV2Test is Test, MlDsaFixtures, TxGas {
         (recSeed, recRoot) = rec0.key();
 
         deployCodeTo(CANON_VAULT, abi.encode(address(ml), address(wots), hMain, recSeed, recRoot, _g(FIX_G1, FIX_G2, FIX_G3)), FIX_VAULT);
-        vault = KeycoveV2(payable(FIX_VAULT));
+        vault = VexV2(payable(FIX_VAULT));
         vm.deal(address(vault), 10 ether);
         vm.etch(FIX_TOKEN, address(new MockERC20()).code);
         vm.etch(FIX_NR_TOKEN, address(new NoReturnERC20()).code);
         MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
         NoReturnERC20(FIX_NR_TOKEN).mint(address(vault), 100e18);
-        factory = KeycoveFactoryV2(deployCode(CANON_FACTORY, abi.encode(address(ml), address(wots))));
+        factory = VexFactoryV2(deployCode(CANON_FACTORY, abi.encode(address(ml), address(wots))));
     }
 
     function _g(address a, address b, address c) internal pure returns (address[3] memory g) {
@@ -265,7 +265,7 @@ contract GasV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(c.params, params, "fixture params");
         assertEq(c.nonce, vault.nonce(), "fixture nonce");
         assertEq(c.digest, vault.digest(kind, params), "fixture digest");
-        _measure(name, address(vault), abi.encodeCall(KeycoveV2.execute, (kind, params, pkMain, c.sig)));
+        _measure(name, address(vault), abi.encodeCall(VexV2.execute, (kind, params, pkMain, c.sig)));
         assertEq(vault.nonce(), 1, "executed");
     }
 
@@ -285,7 +285,7 @@ contract GasV2Test is Test, MlDsaFixtures, TxGas {
     function test_gasCreateV2() public {
         address[3] memory g = _g(FIX_G1, FIX_G2, FIX_G3);
         address predicted = factory.predict(hMain, recSeed, recRoot, g);
-        _measure("create", address(factory), abi.encodeCall(KeycoveFactoryV2.create, (hMain, recSeed, recRoot, g)));
+        _measure("create", address(factory), abi.encodeCall(VexFactoryV2.create, (hMain, recSeed, recRoot, g)));
         assertGt(predicted.code.length, 0, "vault created at the predicted address");
     }
 
@@ -337,7 +337,7 @@ contract GasV2Test is Test, MlDsaFixtures, TxGas {
         _measure(
             "ProposeRecovery",
             address(vault),
-            abi.encodeCall(KeycoveV2.proposeRecovery, (hNext, _recSig(0, hNext)))
+            abi.encodeCall(VexV2.proposeRecovery, (hNext, _recSig(0, hNext)))
         );
         (bytes32 ph, uint64 eta,) = vault.pending();
         assertEq(ph, hNext);
@@ -346,7 +346,7 @@ contract GasV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_gasApproveRecoveryFirst() public {
         vm.etch(FIX_G1, address(meter).code); // the guardian is the caller: GasMeter's code at G1's address
-        _measureFrom(GasMeter(FIX_G1), "ApproveRecovery_first", address(vault), abi.encodeCall(KeycoveV2.approveRecovery, (hNext)));
+        _measureFrom(GasMeter(FIX_G1), "ApproveRecovery_first", address(vault), abi.encodeCall(VexV2.approveRecovery, (hNext)));
         (bytes32 ph,,) = vault.pending();
         assertEq(ph, bytes32(0), "one approval is not a proposal");
     }
@@ -355,7 +355,7 @@ contract GasV2Test is Test, MlDsaFixtures, TxGas {
         vm.prank(FIX_G2);
         vault.approveRecovery(hNext);
         vm.etch(FIX_G1, address(meter).code);
-        _measureFrom(GasMeter(FIX_G1), "ApproveRecovery_second", address(vault), abi.encodeCall(KeycoveV2.approveRecovery, (hNext)));
+        _measureFrom(GasMeter(FIX_G1), "ApproveRecovery_second", address(vault), abi.encodeCall(VexV2.approveRecovery, (hNext)));
         (bytes32 ph, uint64 eta,) = vault.pending();
         assertEq(ph, hNext);
         assertEq(eta, uint64(T0) + DELAY);
@@ -364,7 +364,7 @@ contract GasV2Test is Test, MlDsaFixtures, TxGas {
     function test_gasFinalizeRecovery() public {
         vault.proposeRecovery(hNext, _recSig(0, hNext));
         vm.warp(T0 + DELAY);
-        _measure("FinalizeRecovery", address(vault), abi.encodeCall(KeycoveV2.finalizeRecovery, ()));
+        _measure("FinalizeRecovery", address(vault), abi.encodeCall(VexV2.finalizeRecovery, ()));
         assertEq(vault.mainKeyHash(), hNext);
     }
 }

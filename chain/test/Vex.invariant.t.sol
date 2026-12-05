@@ -2,8 +2,8 @@
 pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
-import {Keycove} from "../src/Keycove.sol";
-import {KeycoveFactory} from "../src/KeycoveFactory.sol";
+import {Vex} from "../src/Vex.sol";
+import {VexFactory} from "../src/VexFactory.sol";
 import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {WotsSigner} from "./utils/WotsSigner.sol";
 import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
@@ -13,7 +13,7 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 /// genuine WOTS signatures from a wrong seed over the right digest, random well-shaped blobs,
 /// random-length junk, and a replay of the one signature that was legitimately used in setUp.
 contract VaultHandler is Test {
-    Keycove public immutable vault;
+    Vex public immutable vault;
     MockERC20 public immutable token;
     WotsSigner public immutable signer;
     bytes32 public constant WRONG_SEED = keccak256("attacker seed");
@@ -25,7 +25,7 @@ contract VaultHandler is Test {
     uint256 public calls;
     uint256 public successes;
 
-    constructor(Keycove v, MockERC20 t, bytes memory rp, bytes memory rs) {
+    constructor(Vex v, MockERC20 t, bytes memory rp, bytes memory rs) {
         vault = v;
         token = t;
         signer = new WotsSigner();
@@ -88,8 +88,8 @@ contract VaultHandler is Test {
     receive() external payable {}
 }
 
-contract KeycoveInvariantTest is Test {
-    Keycove vault;
+contract VexInvariantTest is Test {
+    Vex vault;
     MockERC20 token;
     VaultHandler handler;
     uint256 constant START = 10 ether;
@@ -98,10 +98,10 @@ contract KeycoveInvariantTest is Test {
     function setUp() public {
         vm.chainId(46630);
         WotsMerkleVerifier verifier = new WotsMerkleVerifier();
-        KeycoveFactory factory = new KeycoveFactory(verifier);
+        VexFactory factory = new VexFactory(verifier);
         uint32[] memory leaves = new uint32[](1);
         SparseWotsTree tree = new SparseWotsTree(keccak256("invariant owner seed"), leaves);
-        vault = Keycove(payable(factory.create(tree.pubSeed(), tree.root())));
+        vault = Vex(payable(factory.create(tree.pubSeed(), tree.root())));
         token = new MockERC20();
         token.mint(address(vault), TOKENS);
 

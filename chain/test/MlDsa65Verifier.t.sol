@@ -24,7 +24,7 @@ import {GasMeter, TxGas} from "./utils/TxGas.sol";
 /// nested call used (it includes the CALL itself, so it over-states slightly), and "tx" = 21,000 + the larger of
 /// (calldata gas + exec) and the EIP-7623 calldata floor; calldata gas is 4 per zero byte and 16 per non-zero byte.
 /// The cap tests give the nested call exactly (cap - 21,000 - calldata gas). GasMeter, _calldataGas and _txGas live in
-/// test/utils/TxGas.sol (shared with KeycoveV2.t.sol).
+/// test/utils/TxGas.sol (shared with VexV2.t.sol).
 contract MlDsa65VerifierTest is Test, TxGas {
     uint256 constant PK_BYTES = 1952;
     uint256 constant SIG_BYTES = 3309;

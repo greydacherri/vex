@@ -2,14 +2,14 @@
 pragma solidity ^0.8.28;
 
 import {Test, console2} from "forge-std/Test.sol";
-import {KeycoveV2} from "../src/KeycoveV2.sol";
+import {VexV2} from "../src/VexV2.sol";
 import {MlDsa65Verifier} from "../src/verifiers/MlDsa65Verifier.sol";
 import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {WotsSigner} from "./utils/WotsSigner.sol";
 import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
 import {MlDsaFixtures} from "./utils/MlDsaFixtures.sol";
 
-/// @notice Drives KeycoveV2's recovery state machine with random sequences of: recovery-key proposals (fresh leaves,
+/// @notice Drives VexV2's recovery state machine with random sequences of: recovery-key proposals (fresh leaves,
 /// reused leaves, forged signatures), guardian approvals (current and former guardians and an outsider, random
 /// targets), finalize, time warps, and main-key actions from test/vectors/v2-invariant-fixtures.json (valid spends,
 /// cancels, rotations, SetGuardians and SetRecovery, at any time, including while a proposal is pending), plus spends
@@ -35,7 +35,7 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     uint256 internal constant SET_RECOVERY = 4;
     uint256 internal constant ACTIONS = 5;
 
-    KeycoveV2 public immutable vault;
+    VexV2 public immutable vault;
     MlDsa65Verifier public immutable ml;
     WotsSigner public immutable forger;
 
@@ -82,7 +82,7 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     uint256 public spent;
     uint256 public tooEarly;
 
-    constructor(KeycoveV2 v, MlDsa65Verifier m, SparseWotsTree rec0, bytes32[5] memory t, bytes[3] memory pks) {
+    constructor(VexV2 v, MlDsa65Verifier m, SparseWotsTree rec0, bytes32[5] memory t, bytes[3] memory pks) {
         vault = v;
         ml = m;
         forger = new WotsSigner();
@@ -134,12 +134,12 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     function _specDigest(uint256 n, uint8 kind, bytes memory params) internal view returns (bytes32) {
         return
             keccak256(
-                abi.encode(keccak256("KEYCOVE_V2_ACTION"), block.chainid, address(vault), n, kind, keccak256(params))
+                abi.encode(keccak256("VEX_V2_ACTION"), block.chainid, address(vault), n, kind, keccak256(params))
             );
     }
 
     function _specRecoveryDigest(uint256 rn, bytes32 h) internal view returns (bytes32) {
-        return keccak256(abi.encode(keccak256("KEYCOVE_V2_RECOVERY"), block.chainid, address(vault), rn, h));
+        return keccak256(abi.encode(keccak256("VEX_V2_RECOVERY"), block.chainid, address(vault), rn, h));
     }
 
     function _keyIndex(bytes32 h) internal view returns (bool found, uint256 idx) {
@@ -357,10 +357,10 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     receive() external payable {}
 }
 
-contract KeycoveV2InvariantTest is Test, MlDsaFixtures {
+contract VexV2InvariantTest is Test, MlDsaFixtures {
     uint256 constant START = 10 ether;
 
-    KeycoveV2 vault;
+    VexV2 vault;
     RecoveryHandler handler;
 
     function setUp() public {
@@ -386,11 +386,11 @@ contract KeycoveV2InvariantTest is Test, MlDsaFixtures {
 
         address[3] memory g = [FIX_G1, FIX_G2, FIX_G3];
         deployCodeTo(
-            "KeycoveV2.sol:KeycoveV2",
+            "VexV2.sol:VexV2",
             abi.encode(address(ml), address(wots), t[0], rec.pubSeed(), rec.root(), g),
             FIX_VAULT
         );
-        vault = KeycoveV2(payable(FIX_VAULT));
+        vault = VexV2(payable(FIX_VAULT));
         vm.deal(address(vault), START);
 
         handler = new RecoveryHandler(vault, ml, rec, t, pks);

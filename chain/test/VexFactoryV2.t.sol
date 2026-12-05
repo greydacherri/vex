@@ -2,8 +2,8 @@
 pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
-import {KeycoveV2} from "../src/KeycoveV2.sol";
-import {KeycoveFactoryV2} from "../src/KeycoveFactoryV2.sol";
+import {VexV2} from "../src/VexV2.sol";
+import {VexFactoryV2} from "../src/VexFactoryV2.sol";
 import {IMlDsa65Verifier} from "../src/interfaces/IMlDsa65Verifier.sol";
 import {IPQVerifier} from "../src/interfaces/IPQVerifier.sol";
 import {MlDsa65Verifier} from "../src/verifiers/MlDsa65Verifier.sol";
@@ -11,7 +11,7 @@ import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {MlDsaFixtures} from "./utils/MlDsaFixtures.sol";
 import {GasMeter, TxGas} from "./utils/TxGas.sol";
 
-contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
+contract VexFactoryV2Test is Test, MlDsaFixtures, TxGas {
     event VaultCreatedV2(address indexed vault, bytes32 mainKeyHash);
 
     error KeyNotRegistered();
@@ -19,7 +19,7 @@ contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
 
     MlDsa65Verifier ml;
     WotsMerkleVerifier wots;
-    KeycoveFactoryV2 factory;
+    VexFactoryV2 factory;
     GasMeter meter;
 
     bytes pkMain;
@@ -30,7 +30,7 @@ contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
 
     // Test contracts compile in the restricted (via_ir) profile because they import the ML-DSA sources; the factory and the
     // vault it embeds must be the default-profile artifacts the deploy script ships, so they are built from artifacts.
-    string constant CANON_FACTORY = "out/KeycoveFactoryV2.sol/KeycoveFactoryV2.json";
+    string constant CANON_FACTORY = "out/VexFactoryV2.sol/VexFactoryV2.json";
     bytes canonVault;
 
     bytes32 constant PS = keccak256("factory v2 pubSeed");
@@ -38,10 +38,10 @@ contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
 
     function setUp() public {
         vm.chainId(FIX_CHAIN_ID);
-        canonVault = vm.getCode("out/KeycoveV2.sol/KeycoveV2.json");
+        canonVault = vm.getCode("out/VexV2.sol/VexV2.json");
         ml = new MlDsa65Verifier();
         wots = new WotsMerkleVerifier();
-        factory = KeycoveFactoryV2(deployCode(CANON_FACTORY, abi.encode(address(ml), address(wots))));
+        factory = VexFactoryV2(deployCode(CANON_FACTORY, abi.encode(address(ml), address(wots))));
         meter = new GasMeter();
         (pkMain, hMain) = _fixtureKey("main");
         (pkNext, hNext) = _fixtureKey("next");
@@ -71,7 +71,7 @@ contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
         emit VaultCreatedV2(predicted, hMain);
         address v = factory.create(hMain, PS, RT, g);
         assertEq(v, predicted);
-        KeycoveV2 vault = KeycoveV2(payable(v));
+        VexV2 vault = VexV2(payable(v));
         assertEq(vault.mainKeyHash(), hMain);
         assertEq(address(vault.mlDsaVerifier()), address(ml));
         assertEq(address(vault.recoveryVerifier()), address(wots));
@@ -140,13 +140,13 @@ contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_predictDependsOnVerifiers() public {
         address[3] memory g = _guardians();
-        KeycoveFactoryV2 f2 = KeycoveFactoryV2(deployCode(CANON_FACTORY, abi.encode(address(ml), address(new WotsMerkleVerifier()))));
+        VexFactoryV2 f2 = VexFactoryV2(deployCode(CANON_FACTORY, abi.encode(address(ml), address(new WotsMerkleVerifier()))));
         assertTrue(f2.predict(hMain, PS, RT, g) != factory.predict(hMain, PS, RT, g));
     }
 
     function test_createGasUnderTxCap() public {
         address[3] memory g = _guardians();
-        bytes memory cd = abi.encodeCall(KeycoveFactoryV2.create, (hMain, PS, RT, g));
+        bytes memory cd = abi.encodeCall(VexFactoryV2.create, (hMain, PS, RT, g));
         (bool ok,, uint256 used) = meter.run(address(factory), cd, _capExecGas(cd));
         assertTrue(ok);
         uint256 tx_ = _txGas(used, cd);
@@ -160,10 +160,10 @@ contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
         MlDsa65Verifier m = new MlDsa65Verifier();
         uint256 mlGas = g0 - gasleft();
         g0 = gasleft();
-        KeycoveFactoryV2 f = new KeycoveFactoryV2(IMlDsa65Verifier(address(m)), IPQVerifier(address(wots)));
+        VexFactoryV2 f = new VexFactoryV2(IMlDsa65Verifier(address(m)), IPQVerifier(address(wots)));
         uint256 fGas = g0 - gasleft();
         emit log_named_uint("MlDsa65Verifier deploy gas", mlGas);
-        emit log_named_uint("KeycoveFactoryV2 deploy gas", fGas);
+        emit log_named_uint("VexFactoryV2 deploy gas", fGas);
         assertLt(mlGas + 53000, TX_GAS_CAP);
         assertLt(fGas + 53000, TX_GAS_CAP);
         assertTrue(address(f) != address(0));
@@ -193,12 +193,12 @@ contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
 
     /// @notice Writes the V2 ABI/digest vector consumed by chain/app/test/abi-v2.test.mjs: params, digests and calldata
     /// for kinds 0-6, the recovery digest, and propose/approve/finalize/register/create calldata. The vault is created by
-    /// the canonical (default-profile) factory artifact, so the digests are those of the shipped KeycoveV2 code. nonce and
+    /// the canonical (default-profile) factory artifact, so the digests are those of the shipped VexV2 code. nonce and
     /// recoveryNonce are set to non-zero values (storage slots 1 and 5, checked through the getters) so their encoding
     /// is exercised. Signatures are fixed byte patterns: this vector checks encoding, not validity.
     function test_exportDigestVectorV2() public {
         address[3] memory g = _guardians();
-        KeycoveV2 vault = KeycoveV2(payable(factory.create(hMain, PS, RT, g)));
+        VexV2 vault = VexV2(payable(factory.create(hMain, PS, RT, g)));
         vm.store(address(vault), bytes32(uint256(1)), bytes32(uint256(7)));
         vm.store(address(vault), bytes32(uint256(5)), bytes32(uint256(3)));
         assertEq(vault.nonce(), 7);
@@ -233,7 +233,7 @@ contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
             vm.serializeBytes(e, "params", params[k]);
             vm.serializeBytes32(e, "digest", vault.digest(k, params[k]));
             string memory entry =
-                vm.serializeBytes(e, "calldata", abi.encodeCall(KeycoveV2.execute, (k, params[k], pkMain, sig)));
+                vm.serializeBytes(e, "calldata", abi.encodeCall(VexV2.execute, (k, params[k], pkMain, sig)));
             vm.serializeString(root, string.concat("kind", vm.toString(k)), entry);
         }
         vm.serializeUint(root, "chainId", block.chainid);
@@ -246,15 +246,15 @@ contract KeycoveFactoryV2Test is Test, MlDsaFixtures, TxGas {
         vm.serializeBytes(root, "wotsSig", wotsSig);
         vm.serializeBytes32(root, "newMainKeyHash", hNext);
         vm.serializeBytes32(root, "recoveryDigest", vault.recoveryDigest(hNext));
-        vm.serializeBytes(root, "proposeCalldata", abi.encodeCall(KeycoveV2.proposeRecovery, (hNext, wotsSig)));
-        vm.serializeBytes(root, "approveCalldata", abi.encodeCall(KeycoveV2.approveRecovery, (hNext)));
-        vm.serializeBytes(root, "finalizeCalldata", abi.encodeCall(KeycoveV2.finalizeRecovery, ()));
+        vm.serializeBytes(root, "proposeCalldata", abi.encodeCall(VexV2.proposeRecovery, (hNext, wotsSig)));
+        vm.serializeBytes(root, "approveCalldata", abi.encodeCall(VexV2.approveRecovery, (hNext)));
+        vm.serializeBytes(root, "finalizeCalldata", abi.encodeCall(VexV2.finalizeRecovery, ()));
         vm.serializeBytes(root, "registerCalldata", abi.encodeCall(IMlDsa65Verifier.register, (pkMain)));
         vm.serializeBytes32(root, "recPubSeed", PS);
         vm.serializeBytes32(root, "recRoot", RT);
         vm.serializeAddress(root, "guardians", _asArray(g));
         string memory out =
-            vm.serializeBytes(root, "createCalldata", abi.encodeCall(KeycoveFactoryV2.create, (hMain, PS, RT, g)));
+            vm.serializeBytes(root, "createCalldata", abi.encodeCall(VexFactoryV2.create, (hMain, PS, RT, g)));
         vm.writeJson(out, "./test/vectors/digest-v2.json");
     }
 

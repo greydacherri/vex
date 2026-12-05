@@ -3,15 +3,15 @@ pragma solidity ^0.8.28;
 
 import {IMlDsa65Verifier} from "./interfaces/IMlDsa65Verifier.sol";
 import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
-import {KeycoveV2} from "./KeycoveV2.sol";
+import {VexV2} from "./VexV2.sol";
 
-/// @title KeycoveFactoryV2
-/// @notice Deploys KeycoveV2 vaults with CREATE2 so a vault's address is known from its keys before it exists.
+/// @title VexFactoryV2
+/// @notice Deploys VexV2 vaults with CREATE2 so a vault's address is known from its keys before it exists.
 /// Salt = keccak256(abi.encode(block.chainid, mainKeyHash, recPubSeed, recRoot, guardians)): the chain id keeps a
 /// key's vault address different on every chain, and every argument is part of the address. The main key must already
 /// be registered in the ML-DSA verifier (a vault whose main key cannot sign would hold unmovable funds). No owner,
 /// no fees.
-contract KeycoveFactoryV2 {
+contract VexFactoryV2 {
     IMlDsa65Verifier public immutable mlDsaVerifier;
     IPQVerifier public immutable recoveryVerifier;
 
@@ -36,7 +36,7 @@ contract KeycoveFactoryV2 {
         address predicted = predict(mainKeyHash, recPubSeed, recRoot, guardians);
         if (predicted.code.length != 0) revert VaultExists(predicted);
         vault = address(
-            new KeycoveV2{salt: _salt(mainKeyHash, recPubSeed, recRoot, guardians)}(
+            new VexV2{salt: _salt(mainKeyHash, recPubSeed, recRoot, guardians)}(
                 mlDsaVerifier, recoveryVerifier, mainKeyHash, recPubSeed, recRoot, guardians
             )
         );
@@ -51,7 +51,7 @@ contract KeycoveFactoryV2 {
     {
         bytes32 initCodeHash = keccak256(
             abi.encodePacked(
-                type(KeycoveV2).creationCode,
+                type(VexV2).creationCode,
                 abi.encode(mlDsaVerifier, recoveryVerifier, mainKeyHash, recPubSeed, recRoot, guardians)
             )
         );

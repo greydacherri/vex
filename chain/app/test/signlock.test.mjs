@@ -36,6 +36,6 @@ test('kit file names identify the key, not just the vault', () => {
   const n1 = kitFilename(kit, k1);
   const n2 = kitFilename(kit, k2);
   assert.notEqual(n1, n2);
-  assert.match(n1, /^keycove-kit-31337-abababab-key[0-9a-f]{8}-leaf3\.txt$/);
+  assert.match(n1, /^vex-kit-31337-abababab-key[0-9a-f]{8}-leaf3\.txt$/);
   assert.match(kitFilename(kit, k1, '-new'), /-leaf3-new\.txt$/);
 });

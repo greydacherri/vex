@@ -15,7 +15,7 @@ export const ROTATE_KEY = 2;
 export const SCHEME = 'wots-merkle-h10'; // WOTS+ (w=16) under a height-10 Merkle tree
 export const SCHEME_MLDSA = 'mldsa65'; // ML-DSA-65 (FIPS 204), the V2 main key
 /**
- * Pseudo-kind for a V2 recovery-key proposal (proposeRecovery). KeycoveV2 reserves no leaf of the recovery key, so
+ * Pseudo-kind for a V2 recovery-key proposal (proposeRecovery). VexV2 reserves no leaf of the recovery key, so
  * leaf 1023 may propose like any other; every other stage-1 leaf rule applies unchanged.
  */
 export const RECOVERY_PROPOSE = 'recovery-propose';

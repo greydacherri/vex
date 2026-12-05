@@ -75,7 +75,7 @@ export async function newV2Vault(parent, { what = 'vault' } = {}) {
 export async function deployV2(parent, { vault, main, recKey }) {
   await registerStep(parent, main.pk, main.hash);
   const url = rpcUrl();
-  const s = stepBox('CREATE', 'Create the vault', `One transaction from your wallet to the Keycove V2 factory on ${chain().name}. Address ${vault}.`);
+  const s = stepBox('CREATE', 'Create the vault', `One transaction from your wallet to the Vex V2 factory on ${chain().name}. Address ${vault}.`);
   const go = h('button', { class: 'pill', type: 'button', text: 'Create vault' });
   s.body.append(h('div', { class: 'btns' }, go));
   s.box.classList.add('hot');
@@ -139,7 +139,7 @@ async function optionalGuardians(root, ctx) {
 export async function finishCreateV2(root, mainKit, main) {
   const s = stepBox('FINISH', 'This V2 vault was never created',
     `No contract at ${cs(mainKit.vault)} on ${chain().name}. To create it, load the recovery kit saved with this main kit.`);
-  const ta = h('textarea', { placeholder: 'KC1.600000.…', spellcheck: 'false', autocomplete: 'off' });
+  const ta = h('textarea', { placeholder: 'VX1.600000.…', spellcheck: 'false', autocomplete: 'off' });
   const file = h('input', { type: 'file', accept: '.txt,text/plain' });
   const pw = h('input', { type: 'password', autocomplete: 'current-password' });
   const go = h('button', { class: 'pill', type: 'button', text: 'Check recovery kit' });
@@ -158,7 +158,7 @@ export async function finishCreateV2(root, mainKit, main) {
       let rk;
       try { rk = await openKit(ta.value, pw.value); } catch (e) {
         if (e instanceof KitPasswordError) throw new Error('Wrong password, or the kit was altered.');
-        if (e instanceof KitFormatError) throw new Error(e.message === OLD_KIT_MESSAGE ? e.message : 'This is not a valid KC1 key kit.');
+        if (e instanceof KitFormatError) throw new Error(e.message === OLD_KIT_MESSAGE ? e.message : 'This is not a valid VX1 key kit.');
         throw e;
       }
       validateKit(rk, { chainId: state.chainId, version: 2, role: 'recovery' });

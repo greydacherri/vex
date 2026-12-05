@@ -1,4 +1,4 @@
-// On-chain reads for Keycove / KeycoveFactory over JSON-RPC, and the one pipeline that turns an
+// On-chain reads for Vex / VexFactory over JSON-RPC, and the one pipeline that turns an
 // action into signed calldata. Used by the app and by e2e/flow.mjs, so both run the same checks.
 import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 import { rpc, RpcError } from './rpc.js';
@@ -38,7 +38,7 @@ const ERRORS = {
   [sel('TransferFailed()')]: () => 'TransferFailed: the transfer was refused (balance too low, or the recipient/token rejected it)',
   [sel('KeyAlreadyUsed()')]: () => 'KeyAlreadyUsed: this key was installed in the vault before',
   [sel('VaultExists(address)')]: (d) => `VaultExists: a vault already exists at 0x${d.slice(24, 64)}`,
-  // KeycoveV2 / KeycoveFactoryV2
+  // VexV2 / VexFactoryV2
   [sel('WrongKey()')]: () => 'WrongKey: the public key is not the vault\'s main key',
   [sel('KeyNotRegistered()')]: () => 'KeyNotRegistered: that ML-DSA key is not registered in the verifier',
   [sel('SameKey()')]: () => 'SameKey: that key is already the main key',
@@ -220,5 +220,5 @@ export async function waitReceipt(url, hash, { timeoutMs = 180000, intervalMs = 
  */
 export function kitFilename(kit, key, tag = '') {
   const kid = keyId(key.pubSeed, key.root).slice(2, 10);
-  return `keycove-kit-${kit.chainId}-${kit.vault.slice(2, 10).toLowerCase()}-key${kid}-leaf${kit.nextLeaf}${tag}.txt`;
+  return `vex-kit-${kit.chainId}-${kit.vault.slice(2, 10).toLowerCase()}-key${kid}-leaf${kit.nextLeaf}${tag}.txt`;
 }

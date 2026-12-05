@@ -85,7 +85,7 @@ async function flow(root, ctx) {
   });
 
   // 3. deploy
-  const s3 = stepBox('STEP 3', 'Deploy the vault', `One transaction from your wallet to the Keycove factory on ${chain().name}.`);
+  const s3 = stepBox('STEP 3', 'Deploy the vault', `One transaction from your wallet to the Vex factory on ${chain().name}.`);
   const dep = h('button', { class: 'pill', type: 'button', text: 'Deploy vault' });
   s3.body.append(h('div', { class: 'btns' }, dep));
   root.append(s3.box);

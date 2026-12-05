@@ -3,10 +3,10 @@ pragma solidity ^0.8.28;
 
 import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 
-/// @title Keycove
+/// @title Vex
 /// @notice A vault controlled only by hash-based one-time signatures (WOTS+ leaves of a height-10
 /// Merkle tree). Each action is authorised by one signature over
-///   keccak256(abi.encode(keccak256("KEYCOVE_ACTION_V1"), block.chainid, address(this), nonce, kind, keccak256(params)))
+///   keccak256(abi.encode(keccak256("VEX_ACTION_V1"), block.chainid, address(this), nonce, kind, keccak256(params)))
 /// and consumes one leaf of the current key. There is no owner, no upgrade path, no delegatecall.
 ///
 /// Action kinds (params = abi.encode of the listed fields):
@@ -22,7 +22,7 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 /// with KeyAlreadyUsed, so an epoch change can never re-activate leaves that already signed.
 /// The vault CANNOT detect a key that is reused across two different vaults (or chains): clients
 /// must derive a fresh seed for every vault and every rotation and never install one key twice.
-contract Keycove {
+contract Vex {
     uint8 internal constant TRANSFER_ETH = 0;
     uint8 internal constant TRANSFER_ERC20 = 1;
     uint8 internal constant ROTATE_KEY = 2;
@@ -33,7 +33,7 @@ contract Keycove {
     /// @dev 1024 leaves = 4 bitmap words per key epoch.
     uint256 internal constant WORDS_PER_EPOCH = LEAVES / 256;
 
-    bytes32 internal constant ACTION_TYPEHASH = keccak256("KEYCOVE_ACTION_V1");
+    bytes32 internal constant ACTION_TYPEHASH = keccak256("VEX_ACTION_V1");
 
     /// @notice Signature verifier, fixed for the life of the vault.
     IPQVerifier public immutable verifier;

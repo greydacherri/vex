@@ -8,7 +8,7 @@ const seed = new Uint8Array(32).fill(1);
 const { pubSeed, root, leafPks } = deriveKey(seed);
 
 const cases = [0, 7, 1023].map((leaf) => {
-  const digest = keccak_256(new TextEncoder().encode(`KEYCOVE-VECTOR-${leaf}`));
+  const digest = keccak_256(new TextEncoder().encode(`VEX-VECTOR-${leaf}`));
   const sig = sign(seed, pubSeed, leafPks, leaf, digest);
   if (!verify(pubSeed, root, digest, sig)) throw new Error(`self-check failed for leaf ${leaf}`);
   return { digest: hex(digest), leaf, chains: sig.chains.map(hex), path: sig.path.map(hex) };

@@ -2,13 +2,13 @@
 pragma solidity ^0.8.28;
 
 import {Test, console2} from "forge-std/Test.sol";
-import {KeycoveV2} from "../src/KeycoveV2.sol";
+import {VexV2} from "../src/VexV2.sol";
 import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
 import {AcceptRegisteredMlDsa} from "./mocks/AcceptRegisteredMlDsa.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
-/// @notice Drives KeycoveV2's roles with random sequences of: daily-key spends and agent spends (from the role, from
+/// @notice Drives VexV2's roles with random sequences of: daily-key spends and agent spends (from the role, from
 /// another role, from a stranger; own and other tokens; listed, unlisted, zero and vault recipients; amounts around
 /// the limits), time warps across UTC days and onto an agent's expiry, sentinel freezes (and refused ones), guardian
 /// recovery (propose, finalize, also while frozen), deposits, and main-key actions built on the fly: TransferETH,
@@ -19,7 +19,7 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 ///
 /// The roles invariant is not about ML-DSA: the vault runs on AcceptRegisteredMlDsa (test only), which accepts any
 /// 3309-byte signature for a registered key, so the handler can issue unlimited main-key actions. Signature binding
-/// is covered on the real verifier by KeycoveV2Test and the stage-2 invariant (KeycoveV2InvariantTest).
+/// is covered on the real verifier by VexV2Test and the stage-2 invariant (VexV2InvariantTest).
 ///
 /// The handler keeps its own model (daily-key and agent policies, the agent list in the vault's own swap-and-pop
 /// order, spent per (role address, token, day), frozen flag, main key, pending recovery, balances) and predicts the
@@ -54,7 +54,7 @@ contract RolesHandler is Test {
     uint8 internal constant SET_SENTINEL = 10;
     uint8 internal constant UNFREEZE = 11;
 
-    KeycoveV2 public immutable vault;
+    VexV2 public immutable vault;
     MockERC20 public immutable token;
     bytes[2] internal pk; // main, next
     bytes32[2] public keyHash;
@@ -119,7 +119,7 @@ contract RolesHandler is Test {
     uint256 public finalizedWhileFrozen;
     uint256 public dayChanges;
 
-    constructor(KeycoveV2 v, MockERC20 t, bytes[2] memory pks) {
+    constructor(VexV2 v, MockERC20 t, bytes[2] memory pks) {
         vault = v;
         token = t;
         for (uint256 i; i < 2; ++i) {
@@ -174,7 +174,7 @@ contract RolesHandler is Test {
     }
 
     function _overLimitErr(uint256 remaining) internal pure returns (bytes memory) {
-        return abi.encodeWithSelector(KeycoveV2.OverLimit.selector, remaining);
+        return abi.encodeWithSelector(VexV2.OverLimit.selector, remaining);
     }
 
     function _listed(address[] memory list, address a) internal pure returns (bool) {
@@ -274,13 +274,13 @@ contract RolesHandler is Test {
         x.before = _bal(x.tk);
 
         bytes memory want;
-        if (mFrozen) want = _err(KeycoveV2.Frozen.selector);
-        else if (x.role == address(0) || x.caller != x.role) want = _err(KeycoveV2.NotDailyKey.selector);
-        else if (x.amount == 0) want = _err(KeycoveV2.BadPolicy.selector);
-        else if (x.to == address(0) || x.to == address(vault)) want = _err(KeycoveV2.BadRecipient.selector);
-        else if (x.limit == 0) want = abi.encodeWithSelector(KeycoveV2.NoLimit.selector, x.tk);
+        if (mFrozen) want = _err(VexV2.Frozen.selector);
+        else if (x.role == address(0) || x.caller != x.role) want = _err(VexV2.NotDailyKey.selector);
+        else if (x.amount == 0) want = _err(VexV2.BadPolicy.selector);
+        else if (x.to == address(0) || x.to == address(vault)) want = _err(VexV2.BadRecipient.selector);
+        else if (x.limit == 0) want = abi.encodeWithSelector(VexV2.NoLimit.selector, x.tk);
         else if (x.spent + x.amount > x.limit) want = _overLimitErr(x.spent < x.limit ? x.limit - x.spent : 0);
-        else if (x.before < x.amount) want = _err(KeycoveV2.TransferFailed.selector);
+        else if (x.before < x.amount) want = _err(VexV2.TransferFailed.selector);
 
         vm.prank(x.caller);
         try vault.dailySpend(x.tk, x.to, x.amount) {
@@ -312,15 +312,15 @@ contract RolesHandler is Test {
         x.before = _bal(x.tk);
 
         bytes memory want;
-        if (mFrozen) want = _err(KeycoveV2.Frozen.selector);
-        else if (!m.active) want = _err(KeycoveV2.NotAgent.selector);
-        else if (x.amount == 0) want = _err(KeycoveV2.BadPolicy.selector);
-        else if (x.to == address(0) || x.to == address(vault)) want = _err(KeycoveV2.BadRecipient.selector);
-        else if (_now() >= m.expiry) want = _err(KeycoveV2.AgentExpired.selector);
-        else if (x.tk != m.token) want = _err(KeycoveV2.WrongToken.selector);
-        else if (!_listed(m.recipients, x.to)) want = _err(KeycoveV2.RecipientNotAllowed.selector);
+        if (mFrozen) want = _err(VexV2.Frozen.selector);
+        else if (!m.active) want = _err(VexV2.NotAgent.selector);
+        else if (x.amount == 0) want = _err(VexV2.BadPolicy.selector);
+        else if (x.to == address(0) || x.to == address(vault)) want = _err(VexV2.BadRecipient.selector);
+        else if (_now() >= m.expiry) want = _err(VexV2.AgentExpired.selector);
+        else if (x.tk != m.token) want = _err(VexV2.WrongToken.selector);
+        else if (!_listed(m.recipients, x.to)) want = _err(VexV2.RecipientNotAllowed.selector);
         else if (x.spent + x.amount > x.limit) want = _overLimitErr(x.spent < x.limit ? x.limit - x.spent : 0);
-        else if (x.before < x.amount) want = _err(KeycoveV2.TransferFailed.selector);
+        else if (x.before < x.amount) want = _err(VexV2.TransferFailed.selector);
 
         vm.prank(x.caller);
         try vault.agentSpend(x.tk, x.to, x.amount) {
@@ -354,12 +354,12 @@ contract RolesHandler is Test {
     function _countRefusal(bytes memory want) internal {
         if (want.length < 4) return;
         bytes4 s = bytes4(want);
-        if (s == KeycoveV2.OverLimit.selector) roleOverLimitRefused++;
-        else if (s == KeycoveV2.Frozen.selector) roleFrozenRefused++;
-        else if (s == KeycoveV2.AgentExpired.selector) agentExpiredRefused++;
-        else if (s == KeycoveV2.WrongToken.selector) agentWrongTokenRefused++;
-        else if (s == KeycoveV2.RecipientNotAllowed.selector) agentRecipientRefused++;
-        else if (s == KeycoveV2.NotAgent.selector || s == KeycoveV2.NotDailyKey.selector) notRoleRefused++;
+        if (s == VexV2.OverLimit.selector) roleOverLimitRefused++;
+        else if (s == VexV2.Frozen.selector) roleFrozenRefused++;
+        else if (s == VexV2.AgentExpired.selector) agentExpiredRefused++;
+        else if (s == VexV2.WrongToken.selector) agentWrongTokenRefused++;
+        else if (s == VexV2.RecipientNotAllowed.selector) agentRecipientRefused++;
+        else if (s == VexV2.NotAgent.selector || s == VexV2.NotDailyKey.selector) notRoleRefused++;
     }
 
     // ------------------------------------------------------------------ sentinel, time, deposits
@@ -367,7 +367,7 @@ contract RolesHandler is Test {
     /// @dev The sentinel freezes in a third of the calls; otherwise a stranger tries and must fail.
     function freeze(uint8 seed) external checked {
         bool bySentinel = seed % 3 == 0;
-        bytes memory want = bySentinel ? bytes("") : _err(KeycoveV2.NotSentinel.selector);
+        bytes memory want = bySentinel ? bytes("") : _err(VexV2.NotSentinel.selector);
         vm.prank(bySentinel ? S1 : STRANGER);
         try vault.freeze() {
             if (_expect(true, "", want)) {
@@ -470,20 +470,20 @@ contract RolesHandler is Test {
             kind = TRANSFER_ETH;
             outEth = bound(argSeed, 0, 1 ether);
             p = abi.encode(ALICE, outEth);
-            if (mFrozen) want = _err(KeycoveV2.Frozen.selector);
-            else if (address(vault).balance < outEth) want = _err(KeycoveV2.TransferFailed.selector);
+            if (mFrozen) want = _err(VexV2.Frozen.selector);
+            else if (address(vault).balance < outEth) want = _err(VexV2.TransferFailed.selector);
         } else if (r < 6) {
             kind = TRANSFER_ERC20;
             outTok = bound(argSeed, 0, 40e18);
             p = abi.encode(address(token), ALICE, outTok);
-            if (mFrozen) want = _err(KeycoveV2.Frozen.selector);
-            else if (token.balanceOf(address(vault)) < outTok) want = _err(KeycoveV2.TransferFailed.selector);
+            if (mFrozen) want = _err(VexV2.Frozen.selector);
+            else if (token.balanceOf(address(vault)) < outTok) want = _err(VexV2.TransferFailed.selector);
         } else if (r < 7) {
             kind = MIGRATE;
             address[] memory tks = new address[](1);
             tks[0] = address(token);
             p = abi.encode(NEW_VAULT, tks);
-            if (mFrozen) want = _err(KeycoveV2.Frozen.selector);
+            if (mFrozen) want = _err(VexV2.Frozen.selector);
             else (outEth, outTok) = (address(vault).balance, token.balanceOf(address(vault)));
         } else if (r < 9) {
             kind = UNFREEZE;
@@ -491,21 +491,21 @@ contract RolesHandler is Test {
             kind = SET_DAILY_KEY;
             bool ok;
             (p, ok) = _dailyPolicy(argSeed);
-            if (!ok) want = _err(KeycoveV2.BadPolicy.selector);
+            if (!ok) want = _err(VexV2.BadPolicy.selector);
         } else if (r < 27) {
             kind = SET_AGENT;
             bool ok;
             address agent;
             (p, agent, ok) = _agentPolicy(argSeed);
-            if (!ok) want = _err(KeycoveV2.BadPolicy.selector);
-            else if (!mAgent[agent].active && mOrder.length >= MAX_AGENTS) want = _err(KeycoveV2.TooManyAgents.selector);
+            if (!ok) want = _err(VexV2.BadPolicy.selector);
+            else if (!mAgent[agent].active && mOrder.length >= MAX_AGENTS) want = _err(VexV2.TooManyAgents.selector);
         } else {
             kind = REVOKE_AGENT;
             address agent = argSeed % 2 == 0 && mOrder.length != 0
                 ? mOrder[(argSeed >> 1) % mOrder.length]
                 : _agentAt((argSeed >> 1) % POOL);
             p = abi.encode(agent);
-            if (!mAgent[agent].active) want = _err(KeycoveV2.NotAgent.selector);
+            if (!mAgent[agent].active) want = _err(VexV2.NotAgent.selector);
             else if (mOrder.length == MAX_AGENTS) fullListRevokes++;
         }
 
@@ -526,9 +526,9 @@ contract RolesHandler is Test {
             _expect(false, e, want);
             if (vault.nonce() != n) violations++;
             bytes4 s = bytes4(want);
-            if (s == KeycoveV2.Frozen.selector) mainFrozenRefused++;
-            else if (s == KeycoveV2.BadPolicy.selector) badPolicyRefused++;
-            else if (s == KeycoveV2.TooManyAgents.selector) tooManyAgentsRefused++;
+            if (s == VexV2.Frozen.selector) mainFrozenRefused++;
+            else if (s == VexV2.BadPolicy.selector) badPolicyRefused++;
+            else if (s == VexV2.TooManyAgents.selector) tooManyAgentsRefused++;
         }
     }
 
@@ -677,11 +677,11 @@ contract RolesHandler is Test {
     receive() external payable {}
 }
 
-contract KeycoveV2RolesInvariantTest is Test {
+contract VexV2RolesInvariantTest is Test {
     uint256 constant START_ETH = 10 ether;
     uint256 constant START_TOK = 200e18;
 
-    KeycoveV2 vault;
+    VexV2 vault;
     MockERC20 token;
     RolesHandler handler;
 
@@ -698,7 +698,7 @@ contract KeycoveV2RolesInvariantTest is Test {
         uint32[] memory leaves = new uint32[](1);
         SparseWotsTree rec = new SparseWotsTree(keccak256("roles invariant recovery seed"), leaves);
         address[3] memory g = [address(0x6001), address(0x6002), address(0x6003)];
-        vault = new KeycoveV2(ml, wots, keccak256(pks[0]), rec.pubSeed(), rec.root(), g);
+        vault = new VexV2(ml, wots, keccak256(pks[0]), rec.pubSeed(), rec.root(), g);
         vm.deal(address(vault), START_ETH);
         token = new MockERC20();
         token.mint(address(vault), START_TOK);
