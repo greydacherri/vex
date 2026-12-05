@@ -4,12 +4,12 @@ pragma solidity ^0.8.28;
 import {IMlDsa65Verifier} from "./interfaces/IMlDsa65Verifier.sol";
 import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 
-/// @title QVaultV2
+/// @title KeycoveV2
 /// @notice A vault whose main key is ML-DSA-65 (FIPS 204, pure, empty context), with a WOTS+ Merkle recovery key and
 /// optional 2-of-3 guardians that can replace the main key after a 48-hour delay the main key can cancel.
 ///
 /// MAIN KEY. Each action is authorised by one main-key signature over the 32-byte digest
-///   keccak256(abi.encode(keccak256("QVAULT_V2_ACTION"), block.chainid, address(this), nonce, uint8 kind, keccak256(params)))
+///   keccak256(abi.encode(keccak256("KEYCOVE_V2_ACTION"), block.chainid, address(this), nonce, uint8 kind, keccak256(params)))
 /// and the caller supplies the 1952-byte public key, which must hash to `mainKeyHash` (keccak256(pk)). ML-DSA is
 /// stateless: the key signs any number of actions; replay is prevented by the nonce alone. A signed action that
 /// never landed stays executable until another action uses that nonce: to cancel it, sign and submit any other action
@@ -71,7 +71,7 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 /// final from `eta = proposal time + RECOVERY_DELAY` on; until finalizeRecovery lands, the main key can cancel it.
 /// At most one proposal is pending at a time. Proposals come from:
 ///   1 the recovery key: one WOTS+ signature (stage-1 parameters, 2496 bytes) over
-///       keccak256(abi.encode(keccak256("QVAULT_V2_RECOVERY"), block.chainid, address(this), recoveryNonce, newMainKeyHash))
+///       keccak256(abi.encode(keccak256("KEYCOVE_V2_RECOVERY"), block.chainid, address(this), recoveryNonce, newMainKeyHash))
 ///     consuming one leaf of the current recovery key (used-leaf bitmap per `recoveryEpoch`, no last-leaf rule: when
 ///     the leaves run out, the main key installs a new recovery key) and incrementing `recoveryNonce`. A recovery
 ///     signature that never landed (for example the proposal reverted with RecoveryPending) stays valid while its leaf
@@ -85,7 +85,7 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///
 /// There is no owner, no upgrade path, no delegatecall; both verifiers are fixed for the life of the vault. The
 /// recovery paths make no external calls except to the two verifiers (view functions).
-contract QVaultV2 {
+contract KeycoveV2 {
     uint8 internal constant TRANSFER_ETH = 0;
     uint8 internal constant TRANSFER_ERC20 = 1;
     uint8 internal constant ROTATE_MAIN = 2;
@@ -120,8 +120,8 @@ contract QVaultV2 {
     /// @dev 1024 leaves = 4 bitmap words per recovery key epoch.
     uint256 internal constant WORDS_PER_EPOCH = REC_LEAVES / 256;
 
-    bytes32 internal constant ACTION_TYPEHASH = keccak256("QVAULT_V2_ACTION");
-    bytes32 internal constant RECOVERY_TYPEHASH = keccak256("QVAULT_V2_RECOVERY");
+    bytes32 internal constant ACTION_TYPEHASH = keccak256("KEYCOVE_V2_ACTION");
+    bytes32 internal constant RECOVERY_TYPEHASH = keccak256("KEYCOVE_V2_RECOVERY");
 
     struct AgentPolicy {
         address token; // address(0) = ETH

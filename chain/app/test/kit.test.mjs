@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sealKit, openKit, KitFormatError, KitPasswordError } from '../lib/kit.js';
+import { sealKit, openKit, KitFormatError, KitPasswordError, OLD_KIT_MESSAGE } from '../lib/kit.js';
 
 const kit = {
   v: 1, chainId: 46630, vault: '0x' + 'ab'.repeat(20), seed: '11'.repeat(32),
@@ -9,7 +9,7 @@ const kit = {
 
 test('seal/open round-trip and format', async () => {
   const t = await sealKit(kit, 'correct horse');
-  assert.match(t, /^QK1\.600000\.[\w-]{22}\.[\w-]{16}\.[\w-]+$/);
+  assert.match(t, /^KC1\.600000\.[\w-]{22}\.[\w-]{16}\.[\w-]+$/);
   assert.deepEqual(await openKit(t, 'correct horse'), kit);
 });
 
@@ -29,6 +29,14 @@ test('malformed text -> KitFormatError', async () => {
   await assert.rejects(openKit('QV1.' + t.slice(4), 'pw'), KitFormatError);
   await assert.rejects(openKit('', 'pw'), KitFormatError);
   await assert.rejects(openKit(t.replace('.600000.', '.5.'), 'pw'), KitFormatError);
+});
+
+test('an old QK1 kit is refused with a message that names the new KC1 prefix', async () => {
+  const t = await sealKit(kit, 'pw');
+  const old = 'QK1' + t.slice(3);
+  await assert.rejects(openKit(old, 'pw'), (e) => e instanceof KitFormatError && e.message === OLD_KIT_MESSAGE);
+  await assert.rejects(openKit(' QK1.600000.x', 'pw'), (e) => e instanceof KitFormatError && e.message === OLD_KIT_MESSAGE);
+  assert.equal(OLD_KIT_MESSAGE, 'This is an old QK1 kit; Keycove kits start with KC1.');
 });
 
 test('tampered ciphertext fails as password error', async () => {

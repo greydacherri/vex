@@ -1,7 +1,7 @@
 // Recovery: replace a lost main key with the recovery kit, and finalize a pending recovery (anyone, from eta on).
 // Order: open recovery kit (role recovery) -> fresh main seed -> seal + download the NEW main kit -> register it if
 // needed -> sign the proposal (one recovery leaf) -> seal + download the updated recovery kit -> Send -> eta shown.
-import { openKit, sealKit, KitFormatError, KitPasswordError } from '../lib/kit.js';
+import { openKit, sealKit, KitFormatError, KitPasswordError, OLD_KIT_MESSAGE } from '../lib/kit.js';
 import { validateKit, kitRole, freshMainKit, newSeed, hexToBytes, bytesToHex } from '../lib/signer.js';
 import { keygen, keyHash } from '../lib/mldsa.js';
 import { encodeFinalizeRecovery } from '../lib/abi.js';
@@ -70,7 +70,7 @@ export function finalizeBox(parent, vault) {
 }
 
 function kitInput(s, label) {
-  const ta = h('textarea', { placeholder: 'QK1.600000.…', spellcheck: 'false', autocomplete: 'off' });
+  const ta = h('textarea', { placeholder: 'KC1.600000.…', spellcheck: 'false', autocomplete: 'off' });
   const file = h('input', { type: 'file', accept: '.txt,text/plain' });
   const pw = h('input', { type: 'password', autocomplete: 'current-password' });
   file.addEventListener('change', async () => { if (file.files[0]) ta.value = (await file.files[0].text()).trim(); });
@@ -82,7 +82,7 @@ async function openRecoveryKit(text, password) {
   let kit;
   try { kit = await openKit(text, password); } catch (e) {
     if (e instanceof KitPasswordError) throw new Error('Wrong password, or the kit was altered.');
-    if (e instanceof KitFormatError) throw new Error('This is not a valid QK1 key kit (truncated or altered?).');
+    if (e instanceof KitFormatError) throw new Error(e.message === OLD_KIT_MESSAGE ? e.message : 'This is not a valid KC1 key kit (truncated or altered?).');
     throw e;
   }
   const role = kitRole(kit);
@@ -252,7 +252,7 @@ async function guardianKeyFlow(root, vaultIn, box) {
 }
 
 export function renderRecovery(root) {
-  root.append(h('h2', { text: 'Recovery' }), h('div', { class: 'note warn', text: `QVAULT V2 is ${LABEL}.` }),
+  root.append(h('h2', { text: 'Recovery' }), h('div', { class: 'note warn', text: `Keycove V2 is ${LABEL}.` }),
     h('p', { class: 'lead', text: 'Lost your main key? Your recovery kit can propose a new main key. It takes effect 48 hours after the proposal; the current main key can cancel it during that time. After 48 hours anyone can finalize it.' }));
   if (!v2Ready()) { root.append(h('div', { class: 'note warn', text: `V2 vaults are not deployed yet on ${chain().name}.` })); return; }
 

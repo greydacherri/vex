@@ -1,10 +1,9 @@
-// Generates chain/test/vectors/v2-fixtures.json (QVaultV2.t.sol), chain/test/vectors/v2-invariant-fixtures.json
-// (QVaultV2.invariant.t.sol) and chain/test/vectors/v2-roles-invariant-fixtures.json (QVaultV2Roles.invariant.t.sol):
-// ML-DSA-65 keys and signatures for the exact action digests those tests produce.
+// Generates chain/test/vectors/v2-fixtures.json (KeycoveV2.t.sol) and chain/test/vectors/v2-invariant-fixtures.json
+// (KeycoveV2.invariant.t.sol): ML-DSA-65 keys and signatures for the exact action digests those tests produce.
 // Solidity cannot sign ML-DSA and the tests do not use ffi, so the signatures are precomputed here. Every case is
 // computed independently of the contract, from the formula in the plan:
 //
-//   digest = keccak256(abi.encode(keccak256("QVAULT_V2_ACTION"), chainId, vault, nonce, uint8 kind, keccak256(params)))
+//   digest = keccak256(abi.encode(keccak256("KEYCOVE_V2_ACTION"), chainId, vault, nonce, uint8 kind, keccak256(params)))
 //
 // with params = abi.encode of the kind's fields. The tests deploy the vault at VAULT on chain CHAIN_ID and assert
 // vault.digest(kind, params) == the case digest (and the Solidity-built params == the case params) before using a
@@ -15,7 +14,7 @@
 // hashing as app/lib/wots.js) and the tests assert that the Solidity tree has the same key. RECOVERY_DIGESTS are
 // recovery digests computed here from the formula
 //
-//   keccak256(abi.encode(keccak256("QVAULT_V2_RECOVERY"), chainId, vault, recoveryNonce, newMainKeyHash))
+//   keccak256(abi.encode(keccak256("KEYCOVE_V2_RECOVERY"), chainId, vault, recoveryNonce, newMainKeyHash))
 //
 // which the tests compare with vault.recoveryDigest(...).
 //
@@ -28,7 +27,7 @@ import { writeFileSync } from 'node:fs';
 import { keccak_256 } from '../app/vendor/noble-hashes/sha3.js';
 import { keygen, sign, verify, keyHash } from '../app/lib/mldsa.js';
 
-// ── Fixed environment (must match QVaultV2.t.sol) ───────────────────────────────────────────────
+// ── Fixed environment (must match KeycoveV2.t.sol) ───────────────────────────────────────────────
 const CHAIN_ID = 46630n;
 const VAULT = '0x7100000000000000000000000000000000000001';
 const TOKEN = '0x7100000000000000000000000000000000000002'; // MockERC20
@@ -60,7 +59,7 @@ const KIND = {
   TransferETH: 0, TransferERC20: 1, RotateMain: 2, Migrate: 3, SetRecovery: 4, SetGuardians: 5, CancelRecovery: 6,
   SetDailyKey: 7, SetAgent: 8, RevokeAgent: 9, SetSentinel: 10, Unfreeze: 11,
 };
-const T0 = 1_700_000_000n; // block.timestamp at the start of QVaultV2.t.sol and of the roles invariant test
+const T0 = 1_700_000_000n; // block.timestamp at the start of KeycoveV2.t.sol
 const DAY = 86_400n;
 const ETHER = 10n ** 18n;
 
@@ -118,11 +117,11 @@ const P = {
   Unfreeze: () => Buffer.alloc(0),
 };
 
-const ACTION_TAG = keccak_256(enc.encode('QVAULT_V2_ACTION'));
+const ACTION_TAG = keccak_256(enc.encode('KEYCOVE_V2_ACTION'));
 const actionDigest = (nonce, kind, params) =>
   Buffer.from(keccak_256(concat(ACTION_TAG, uint(CHAIN_ID), address(VAULT), uint(nonce), uint(kind), keccak_256(params))));
 
-const RECOVERY_TAG = keccak_256(enc.encode('QVAULT_V2_RECOVERY'));
+const RECOVERY_TAG = keccak_256(enc.encode('KEYCOVE_V2_RECOVERY'));
 const recoveryDigest = (recoveryNonce, newMainKeyHash) =>
   Buffer.from(keccak_256(concat(RECOVERY_TAG, uint(CHAIN_ID), address(VAULT), uint(recoveryNonce), bytes32(newMainKeyHash))));
 
@@ -149,7 +148,7 @@ function wotsLeafPk(seed, pubSeed, leaf) {
 // Placeholder leaf keccak256(abi.encode("unused", i)): string offset 0x40, i, length 6, "unused" right-padded.
 const unusedLeaf = (i) => kc(uint(64), uint(i), uint(6), Buffer.concat([Buffer.from('unused'), Buffer.alloc(26)]));
 function sparseKey(seed, realLeaves) {
-  const pubSeed = kc(enc.encode('QVAULT-PUBSEED'), seed);
+  const pubSeed = kc(enc.encode('KEYCOVE-PUBSEED'), seed);
   let level = [];
   for (let i = 0; i < W_LEAVES; i++) level.push(realLeaves.includes(i) ? wotsLeafPk(seed, pubSeed, i) : unusedLeaf(i));
   for (let lv = 1; lv <= W_H; lv++) {
@@ -167,20 +166,20 @@ function sparseKey(seed, realLeaves) {
 //   third         a third registered key: second recovery target, and a main key in the invariant test
 const KEYS = {};
 for (const name of ['main', 'next', 'unregistered', 'third']) {
-  const seed = Buffer.from(keccak_256(enc.encode(`QVAULT-V2-TEST-KEY-${name}`)));
+  const seed = Buffer.from(keccak_256(enc.encode(`KEYCOVE-V2-TEST-KEY-${name}`)));
   const { pk, sk } = keygen(seed);
   KEYS[name] = { seed, pk, sk, pkHash: keyHash(pk) };
 }
 
 // ── Recovery keys (sparse WOTS+ Merkle trees: only the listed leaves can sign) ───────────────────
-//   rec0  the vault's initial recovery key in QVaultV2.t.sol
+//   rec0  the vault's initial recovery key in KeycoveV2.t.sol
 //   rec1  installed with SetRecovery
 const RECOVERY_KEYS = {
   rec0: { realLeaves: [0, 1, 2, 3, 1023] },
   rec1: { realLeaves: [0, 1] },
 };
 for (const [name, r] of Object.entries(RECOVERY_KEYS)) {
-  r.seed = Buffer.from(keccak_256(enc.encode(`QVAULT-V2-TEST-RECOVERY-${name}`)));
+  r.seed = Buffer.from(keccak_256(enc.encode(`KEYCOVE-V2-TEST-RECOVERY-${name}`)));
   Object.assign(r, sparseKey(r.seed, r.realLeaves));
 }
 const REC0 = RECOVERY_KEYS.rec0;
@@ -361,7 +360,7 @@ const INV_GUARDIANS = [
 const INV_REC_LEAVES = [0, 1, 2, 3, 4, 5];
 const INV_RECOVERY_KEYS = {};
 for (let n = 0; n < INV_NONCES; n++) {
-  const seed = Buffer.from(keccak_256(enc.encode(`QVAULT-V2-TEST-INV-RECOVERY-${n}`)));
+  const seed = Buffer.from(keccak_256(enc.encode(`KEYCOVE-V2-TEST-INV-RECOVERY-${n}`)));
   INV_RECOVERY_KEYS[`inv_rec_n${n}`] = { seed, realLeaves: INV_REC_LEAVES, ...sparseKey(seed, INV_REC_LEAVES) };
 }
 const INV_CASES = {};
@@ -408,16 +407,16 @@ for (const [name, r] of Object.entries(RECOVERY_DIGESTS)) {
 
 const common = {
   generator: 'chain/scripts/make-v2-fixtures.mjs (app/lib/mldsa.js: pure ML-DSA-65, empty context, deterministic)',
-  digest: 'keccak256(abi.encode(keccak256("QVAULT_V2_ACTION"), chainId, vault, nonce, uint8 kind, keccak256(params)))',
-  seeds: 'keccak256("QVAULT-V2-TEST-KEY-<name>") (FIPS 204 KeyGen seed xi)',
+  digest: 'keccak256(abi.encode(keccak256("KEYCOVE_V2_ACTION"), chainId, vault, nonce, uint8 kind, keccak256(params)))',
+  seeds: 'keccak256("KEYCOVE-V2-TEST-KEY-<name>") (FIPS 204 KeyGen seed xi)',
   chainId: Number(CHAIN_ID),
   vault: VAULT,
 };
 
 const out = {
   ...common,
-  recoveryDigest: 'keccak256(abi.encode(keccak256("QVAULT_V2_RECOVERY"), chainId, vault, recoveryNonce, newMainKeyHash))',
-  recoverySeeds: 'keccak256("QVAULT-V2-TEST-RECOVERY-<name>"); sparse tree as test/utils/SparseWotsTree.sol builds it',
+  recoveryDigest: 'keccak256(abi.encode(keccak256("KEYCOVE_V2_RECOVERY"), chainId, vault, recoveryNonce, newMainKeyHash))',
+  recoverySeeds: 'keccak256("KEYCOVE-V2-TEST-RECOVERY-<name>"); sparse tree as test/utils/SparseWotsTree.sol builds it',
   keys,
   recoveryKeys,
   recoveryDigests,
@@ -437,61 +436,3 @@ const inv = {
 };
 writeFileSync(new URL('../test/vectors/v2-invariant-fixtures.json', import.meta.url), JSON.stringify(inv, null, 1) + '\n');
 console.log(`wrote v2-invariant-fixtures.json: ${Object.keys(inv.cases).length} cases`);
-
-// ── Roles invariant test (v2-roles-invariant-fixtures.json). Setup (main key, nonces 0-3): sentinel S1, then
-// ROLES_ACTIONS 4, 8 and 10 (daily key D1, agent A1 on TOKEN, agent A2 on ETH), so every run starts with live roles.
-// Then, for each of the two main keys (guardian recovery swaps main <-> next, without touching the nonce) and each
-// nonce ROLES_FIRST..ROLES_FIRST + ROLES_NONCES - 1, the ROLES_ACTIONS below. Stored as flat arrays (one JSON parse
-// each), index (keyIndex * ROLES_NONCES + nonce - ROLES_FIRST) * ROLES_ACTIONS + action.
-const ROLES_SETUP_ACTIONS = [4, 8, 10];
-const ROLES_FIRST = 1 + ROLES_SETUP_ACTIONS.length;
-const ROLES_NONCES = 10;
-const ROLES_KEYS = ['main', 'next'];
-const FAR = T0 + 1000n * DAY;
-const SHORT = T0 + 4n * DAY; // A2 expires during a run
-const ROLES_ACTIONS = [
-  [KIND.TransferETH, P.TransferETH(ALICE, ETHER / 20n)],
-  [KIND.TransferERC20, P.TransferERC20(TOKEN, ALICE, 5n * ETHER)],
-  [KIND.Migrate, P.Migrate(NEW_VAULT, [TOKEN])],
-  [KIND.Unfreeze, P.Unfreeze()],
-  [KIND.SetDailyKey, P.SetDailyKey(D1, [ETH, TOKEN], [ETHER, 50n * ETHER])],
-  [KIND.SetDailyKey, P.SetDailyKey(D1, [ETH], [ETHER / 4n])], // same key, lower ETH limit, no TOKEN limit
-  [KIND.SetDailyKey, P.SetDailyKey(D2, [ETH, TOKEN], [ETHER / 2n, 20n * ETHER])],
-  [KIND.SetDailyKey, P.SetDailyKey(ZERO, [], [])],
-  [KIND.SetAgent, P.SetAgent(A1, TOKEN, [ALICE, BOB], 30n * ETHER, FAR)],
-  [KIND.SetAgent, P.SetAgent(A1, ETH, [ALICE], (4n * ETHER) / 10n, FAR)], // same agent, other token
-  [KIND.SetAgent, P.SetAgent(A2, ETH, [BOB, CAROL], (3n * ETHER) / 10n, SHORT)],
-  [KIND.RevokeAgent, P.RevokeAgent(A1)],
-  [KIND.RevokeAgent, P.RevokeAgent(A2)],
-];
-const rolesSetup = { 0: { key: 'main', nonce: 0, kind: KIND.SetSentinel, params: P.SetSentinel(S1) } };
-for (const [i, a] of ROLES_SETUP_ACTIONS.entries()) {
-  const [kind, params] = ROLES_ACTIONS[a];
-  rolesSetup[i + 1] = { key: 'main', nonce: i + 1, kind, params };
-}
-const rolesTable = {};
-for (const [k, key] of ROLES_KEYS.entries()) {
-  for (let i = 0; i < ROLES_NONCES; i++) {
-    for (const [a, [kind, params]] of ROLES_ACTIONS.entries()) {
-      rolesTable[`${(k * ROLES_NONCES + i) * ROLES_ACTIONS.length + a}`] = { key, nonce: ROLES_FIRST + i, kind, params };
-    }
-  }
-}
-const rolesSigned = signCases(rolesTable);
-const rolesCount = ROLES_KEYS.length * ROLES_NONCES * ROLES_ACTIONS.length;
-const flat = (field) => Array.from({ length: rolesCount }, (_, i) => rolesSigned[`${i}`][field]);
-const roles = {
-  ...common,
-  layout: 'index = (keyIndex * nonces + nonce - firstNonce) * actions + action',
-  firstNonce: ROLES_FIRST,
-  nonces: ROLES_NONCES,
-  actions: ROLES_ACTIONS.length,
-  mainKeys: ROLES_KEYS,
-  setupActions: ROLES_SETUP_ACTIONS,
-  setup: Object.values(signCases(rolesSetup)),
-  kinds: flat('kind'),
-  params: flat('params'),
-  sigs: flat('sig'),
-};
-writeFileSync(new URL('../test/vectors/v2-roles-invariant-fixtures.json', import.meta.url), JSON.stringify(roles, null, 1) + '\n');
-console.log(`wrote v2-roles-invariant-fixtures.json: ${rolesCount} cases + ${roles.setup.length} setup cases`);

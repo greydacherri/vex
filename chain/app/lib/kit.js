@@ -1,5 +1,8 @@
-// QK1 key kit: PBKDF2-HMAC-SHA256 -> AES-256-GCM, same construction as the offline page's QV1 backup.
-const PREFIX = 'QK1';
+// KC1 key kit: PBKDF2-HMAC-SHA256 -> AES-256-GCM, same construction as the offline page's QV1 backup.
+const PREFIX = 'KC1';
+// Kits sealed before the project was renamed carry the prefix QK1; they are refused with a message that says so.
+const OLD_PREFIX = 'QK1';
+export const OLD_KIT_MESSAGE = 'This is an old QK1 kit; Keycove kits start with KC1.';
 const ITER = 600000;
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -45,6 +48,7 @@ export async function sealKit(kit, password) {
 export async function openKit(text, password) {
   if (typeof text !== 'string') throw new KitFormatError();
   const parts = text.replace(/\s+/g, '').split('.');
+  if (parts[0] === OLD_PREFIX) throw new KitFormatError(OLD_KIT_MESSAGE);
   if (parts.length !== 5 || parts[0] !== PREFIX) throw new KitFormatError();
   const iter = Number(parts[1]);
   if (!Number.isInteger(iter) || iter < 100000 || iter > 10000000) throw new KitFormatError();

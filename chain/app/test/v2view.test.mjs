@@ -48,7 +48,7 @@ test('detectVaultVersion: no code, V2, stage-1, unknown', async () => {
   assert.equal(await detectVaultVersion(VAULT, deps(false, {})), 0);
   assert.equal(await detectVaultVersion(VAULT, deps(true, { [PROBE_SELECTORS.mainKeyHash]: 1 })), 2);
   assert.equal(await detectVaultVersion(VAULT, deps(true, { [PROBE_SELECTORS.pubSeed]: 1 })), 1);
-  await assert.rejects(detectVaultVersion(VAULT, deps(true, {})), /not a QVAULT vault/);
+  await assert.rejects(detectVaultVersion(VAULT, deps(true, {})), /not a Keycove vault/);
   assert.equal(PROBE_SELECTORS.mainKeyHash.length, 10);
   assert.notEqual(PROBE_SELECTORS.mainKeyHash, PROBE_SELECTORS.pubSeed);
 });
@@ -88,9 +88,9 @@ test('v2KitFilename carries role, chain, vault, key id and (recovery) the next l
   const seed = new Uint8Array(32).fill(7);
   const m = freshMainKit(31337, VAULT, seed);
   const r = freshRecoveryKit(31337, VAULT, seed);
-  assert.equal(v2KitFilename(m, '0xdeadbeef00'), 'qvault-v2-main-31337-11111111-keydeadbeef.txt');
-  assert.equal(v2KitFilename(r, '0xcafebabe00'), 'qvault-v2-recovery-31337-11111111-keycafebabe-leaf0.txt');
-  assert.equal(v2KitFilename(markRevealed(r, 3, '0x' + '22'.repeat(32)), '0xcafebabe'), 'qvault-v2-recovery-31337-11111111-keycafebabe-leaf4.txt');
+  assert.equal(v2KitFilename(m, '0xdeadbeef00'), 'keycove-v2-main-31337-11111111-keydeadbeef.txt');
+  assert.equal(v2KitFilename(r, '0xcafebabe00'), 'keycove-v2-recovery-31337-11111111-keycafebabe-leaf0.txt');
+  assert.equal(v2KitFilename(markRevealed(r, 3, '0x' + '22'.repeat(32)), '0xcafebabe'), 'keycove-v2-recovery-31337-11111111-keycafebabe-leaf4.txt');
   assert.throws(() => v2KitFilename({ ...m, role: undefined }, '0x00'), TypeError);
 });
 

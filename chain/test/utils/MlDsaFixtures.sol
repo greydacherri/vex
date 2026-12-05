@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {Vm} from "forge-std/Vm.sol";
 
 /// @notice Loads test/vectors/v2-fixtures.json (scripts/make-v2-fixtures.mjs): ML-DSA-65 keys from fixed seeds and
-/// signatures over the exact action digests the QVaultV2 tests produce. Solidity cannot sign ML-DSA and the tests
+/// signatures over the exact action digests the KeycoveV2 tests produce. Solidity cannot sign ML-DSA and the tests
 /// do not use ffi, so the signatures are precomputed in JS from the digest formula, for a vault at a fixed address
 /// on a fixed chain id. Callers must check vault.digest(kind, params) == case digest before using a signature
 /// (`_fixtureCase` returns everything needed for that check). The same file carries the recovery keys (sparse
@@ -15,8 +15,6 @@ abstract contract MlDsaFixtures {
     string internal constant FIXTURES = "test/vectors/v2-fixtures.json";
     /// @dev Main-key cases for the invariant test (same layout, same environment).
     string internal constant INV_FIXTURES = "test/vectors/v2-invariant-fixtures.json";
-    /// @dev Main-key cases for the roles invariant test (flat arrays; see make-v2-fixtures.mjs).
-    string internal constant ROLES_INV_FIXTURES = "test/vectors/v2-roles-invariant-fixtures.json";
 
     /// @dev The environment the fixtures were signed for (must match make-v2-fixtures.mjs).
     uint256 internal constant FIX_CHAIN_ID = 46630;

@@ -5,7 +5,7 @@ import { parseAddress, isZeroAddress, sameAddress } from './units.js';
 
 export const ZERO_ADDR = '0x' + '00'.repeat(20);
 export const NO_GUARDIANS = Object.freeze([ZERO_ADDR, ZERO_ADDR, ZERO_ADDR]);
-/** QVaultV2.SOURCE_RECOVERY_KEY / SOURCE_GUARDIANS. */
+/** KeycoveV2.SOURCE_RECOVERY_KEY / SOURCE_GUARDIANS. */
 export const SOURCE_LABEL = Object.freeze({ 1: 'the recovery key', 2: 'two guardians' });
 export const sourceLabel = (s) => SOURCE_LABEL[Number(s)] || `unknown source ${s}`;
 
@@ -48,7 +48,7 @@ const SEL_PUB_SEED = selector('pubSeed()');
 export const PROBE_SELECTORS = Object.freeze({ mainKeyHash: SEL_MAIN_KEY_HASH, pubSeed: SEL_PUB_SEED });
 
 /**
- * Which QVAULT vault lives at `addr`: 0 = no code, 1 = stage-1 QVault (has pubSeed()), 2 = QVaultV2 (has
+ * Which Keycove vault lives at `addr`: 0 = no code, 1 = stage-1 Keycove (has pubSeed()), 2 = KeycoveV2 (has
  * mainKeyHash()). `deps = { hasCode(addr), call(addr, data) }`; call throws on revert. Anything else throws.
  */
 export async function detectVaultVersion(addr, deps) {
@@ -58,7 +58,7 @@ export async function detectVaultVersion(addr, deps) {
   };
   if (await answers(SEL_MAIN_KEY_HASH)) return 2;
   if (await answers(SEL_PUB_SEED)) return 1;
-  throw new Error(`The contract at ${addr} is not a QVAULT vault.`);
+  throw new Error(`The contract at ${addr} is not a Keycove vault.`);
 }
 
 /**
@@ -107,8 +107,8 @@ export function parseKeyHash(input, what = 'New main key hash') {
 export function v2KitFilename(kit, keyIdHex, tag = '') {
   const kid = String(keyIdHex).replace(/^0x/, '').slice(0, 8).toLowerCase();
   const v = kit.vault.slice(2, 10).toLowerCase();
-  if (kit.role === 'main') return `qvault-v2-main-${kit.chainId}-${v}-key${kid}${tag}.txt`;
-  if (kit.role === 'recovery') return `qvault-v2-recovery-${kit.chainId}-${v}-key${kid}-leaf${kit.nextLeaf}${tag}.txt`;
+  if (kit.role === 'main') return `keycove-v2-main-${kit.chainId}-${v}-key${kid}${tag}.txt`;
+  if (kit.role === 'recovery') return `keycove-v2-recovery-${kit.chainId}-${v}-key${kid}-leaf${kit.nextLeaf}${tag}.txt`;
   throw new TypeError('not a V2 kit');
 }
 

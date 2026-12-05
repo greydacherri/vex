@@ -1,5 +1,5 @@
 // WOTS+ (w=16) over a height-10 Merkle tree, all hashing keccak256.
-// Byte layout is fixed by the QVAULT chain parameters; the Solidity verifier mirrors it.
+// Byte layout is fixed by the Keycove chain parameters; the Solidity verifier mirrors it.
 import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 
 export const LEN = 67;
@@ -80,7 +80,7 @@ function node(pubSeed, level, index, left, right) {
 }
 
 function derivePubSeed(seed) {
-  const tag = enc.encode('QVAULT-PUBSEED');
+  const tag = enc.encode('KEYCOVE-PUBSEED');
   const b = new Uint8Array(tag.length + 32);
   b.set(tag, 0);
   b.set(seed, tag.length);

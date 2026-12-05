@@ -1,8 +1,8 @@
-// Minimal ABI encoder for the QVault and QVaultV2 functions only (no external dependencies besides keccak).
+// Minimal ABI encoder for the Keycove and KeycoveV2 functions only (no external dependencies besides keccak).
 import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 
 const enc = new TextEncoder();
-const ACTION_TAG = keccak_256(enc.encode('QVAULT_ACTION_V1'));
+const ACTION_TAG = keccak_256(enc.encode('KEYCOVE_ACTION_V1'));
 const MAX_U256 = (1n << 256n) - 1n;
 
 const selector = (sig) => keccak_256(enc.encode(sig)).slice(0, 4);
@@ -127,14 +127,14 @@ export function actionDigest({ chainId, vault, nonce, kind, params }) {
   ]));
 }
 
-// ----------------------------------------------------------------- QVaultV2 (stage 2)
-// Main key: ML-DSA-65, digest = keccak256(abi.encode(keccak256("QVAULT_V2_ACTION"), chainid, vault, nonce, uint8 kind,
+// ----------------------------------------------------------------- KeycoveV2 (stage 2)
+// Main key: ML-DSA-65, digest = keccak256(abi.encode(keccak256("KEYCOVE_V2_ACTION"), chainid, vault, nonce, uint8 kind,
 // keccak256(params))). Recovery key: WOTS+ Merkle (stage-1 signature encoding), digest = keccak256(abi.encode(
-// keccak256("QVAULT_V2_RECOVERY"), chainid, vault, recoveryNonce, newMainKeyHash)). Checked byte for byte against
+// keccak256("KEYCOVE_V2_RECOVERY"), chainid, vault, recoveryNonce, newMainKeyHash)). Checked byte for byte against
 // chain/test/vectors/digest-v2.json (forge test_exportDigestVectorV2) by test/abi-v2.test.mjs.
 
-const ACTION_TAG_V2 = keccak_256(enc.encode('QVAULT_V2_ACTION'));
-const RECOVERY_TAG = keccak_256(enc.encode('QVAULT_V2_RECOVERY'));
+const ACTION_TAG_V2 = keccak_256(enc.encode('KEYCOVE_V2_ACTION'));
+const RECOVERY_TAG = keccak_256(enc.encode('KEYCOVE_V2_RECOVERY'));
 const SEL_EXECUTE_V2 = selector('execute(uint8,bytes,bytes,bytes)');
 const SEL_PROPOSE = selector('proposeRecovery(bytes32,bytes)');
 const SEL_APPROVE = selector('approveRecovery(bytes32)');
@@ -236,7 +236,7 @@ export function encodeRegister(pk) {
   return toHex(concat([SEL_REGISTER, uint(32n, 'offset'), dynBytes(sized(pk, ML_DSA_PK_BYTES, 'pk'))]));
 }
 
-/** QVaultFactoryV2.create(bytes32 mainKeyHash, bytes32 recPubSeed, bytes32 recRoot, address[3] guardians). */
+/** KeycoveFactoryV2.create(bytes32 mainKeyHash, bytes32 recPubSeed, bytes32 recRoot, address[3] guardians). */
 export function encodeCreateV2({ mainKeyHash, recPubSeed, recRoot, guardians }) {
   return toHex(concat([
     SEL_CREATE_V2,

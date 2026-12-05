@@ -1,2 +1,2 @@
-v2_ProposeRecovery_exec 207078
-v2_ProposeRecovery_tx 268438
+v2_ProposeRecovery_exec 205248
+v2_ProposeRecovery_tx 266500

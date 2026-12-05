@@ -1,4 +1,4 @@
-// QVAULT Chain app: bootstrap, network/wallet header, tab routing and the open-vault bar.
+// Keycove app: bootstrap, network/wallet header, tab routing and the open-vault bar.
 // Screens live in ui/*.js.
 import { CHAINS, DEFAULT_CHAIN } from './config.js';
 import * as wallet from './lib/wallet.js';
@@ -151,7 +151,7 @@ function renderHeader() {
   const c = CHAINS[state.chainId];
   const note = $('chainNote');
   note.hidden = !!c.factory;
-  note.textContent = c.factory ? '' : `QVAULT is not deployed on ${c.name} yet. Choose another network.`;
+  note.textContent = c.factory ? '' : `Keycove is not deployed on ${c.name} yet. Choose another network.`;
   const btn = $('connect');
   btn.textContent = state.account ? short(state.account) : 'Connect wallet';
   for (const a of document.querySelectorAll('#tabs a.needs-vault')) a.classList.toggle('disabled', !state.session);
@@ -165,13 +165,13 @@ function setupHeader() {
   for (const [id, c] of Object.entries(CHAINS).sort(([a], [b]) => (a === '31337') - (b === '31337'))) {
     sel.append(h('option', { value: id, text: `${c.name}${c.factory ? '' : ' (not deployed yet)'}` }));
   }
-  const saved = Number(sessionStorage.getItem('qvault.chain'));
+  const saved = Number(sessionStorage.getItem('keycove.chain'));
   state.chainId = CHAINS[saved] ? saved : DEFAULT_CHAIN;
   sel.value = String(state.chainId);
   sel.addEventListener('change', () => {
     if (state.session && !confirm('Switching network closes the open vault. Continue?')) { sel.value = String(state.chainId); return; }
     state.chainId = Number(sel.value);
-    sessionStorage.setItem('qvault.chain', sel.value);
+    sessionStorage.setItem('keycove.chain', sel.value);
     state.session = null;
     emit();
     route(true);

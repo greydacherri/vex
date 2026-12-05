@@ -1,12 +1,12 @@
 // Vault address computed locally (CREATE2), so the app never takes a vault address from the RPC on
-// trust. Mirrors QVaultFactory.predict:
+// trust. Mirrors KeycoveFactory.predict:
 //   salt         = keccak256(abi.encode(chainId, pubSeed, root))
-//   initCodeHash = keccak256(QVault.creationCode ++ abi.encode(verifier, pubSeed, root))
+//   initCodeHash = keccak256(Keycove.creationCode ++ abi.encode(verifier, pubSeed, root))
 //   vault        = keccak256(0xff ++ factory ++ salt ++ initCodeHash)[12:]
-// QVault's creation code is pinned in create2-params.js (rendered from the forge export).
+// Keycove's creation code is pinned in create2-params.js (rendered from the forge export).
 import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
-import { QVAULT_CREATION_CODE } from './create2-params.js';
-import { QVAULT_V2_CREATION_CODE } from './create2-v2-params.js';
+import { KEYCOVE_CREATION_CODE } from './create2-params.js';
+import { KEYCOVE_V2_CREATION_CODE } from './create2-v2-params.js';
 import { bytesToHex, hexToBytes } from './signer.js';
 
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
@@ -20,7 +20,7 @@ const concat = (...parts) => {
   return out;
 };
 
-const CREATION = hexToBytes(QVAULT_CREATION_CODE);
+const CREATION = hexToBytes(KEYCOVE_CREATION_CODE);
 
 /** keccak256(abi.encode(chainId, pubSeed, root)) as 0x hex: the factory's CREATE2 salt. */
 export function vaultSalt(chainId, pubSeed, root) {
@@ -28,7 +28,7 @@ export function vaultSalt(chainId, pubSeed, root) {
   return bytesToHex(keccak_256(concat(word(chainId), b32(pubSeed), b32(root))));
 }
 
-/** Lower-case address QVaultFactory at `factory` (with `verifier`) deploys the vault for (pubSeed, root) to. */
+/** Lower-case address KeycoveFactory at `factory` (with `verifier`) deploys the vault for (pubSeed, root) to. */
 export function computeVaultAddress({ chainId, factory, verifier, pubSeed, root }) {
   if (typeof factory !== 'string' || !ADDR.test(factory)) throw new TypeError('factory must be an address');
   if (typeof verifier !== 'string' || !ADDR.test(verifier)) throw new TypeError('verifier must be an address');
@@ -38,13 +38,13 @@ export function computeVaultAddress({ chainId, factory, verifier, pubSeed, root 
   return bytesToHex(h.slice(12));
 }
 
-// ----------------------------------------------------------------- QVaultFactoryV2
-// Mirrors QVaultFactoryV2.predict:
+// ----------------------------------------------------------------- KeycoveFactoryV2
+// Mirrors KeycoveFactoryV2.predict:
 //   salt         = keccak256(abi.encode(chainId, mainKeyHash, recPubSeed, recRoot, guardians))
-//   initCodeHash = keccak256(QVaultV2.creationCode ++ abi.encode(mlDsaVerifier, recoveryVerifier, mainKeyHash,
+//   initCodeHash = keccak256(KeycoveV2.creationCode ++ abi.encode(mlDsaVerifier, recoveryVerifier, mainKeyHash,
 //                            recPubSeed, recRoot, guardians))
-// QVaultV2's creation code is pinned in create2-v2-params.js (rendered from the forge export).
-const CREATION_V2 = hexToBytes(QVAULT_V2_CREATION_CODE);
+// KeycoveV2's creation code is pinned in create2-v2-params.js (rendered from the forge export).
+const CREATION_V2 = hexToBytes(KEYCOVE_V2_CREATION_CODE);
 
 function guardianWords(g) {
   if (!Array.isArray(g) || g.length !== 3 || !g.every((a) => typeof a === 'string' && ADDR.test(a))) {
@@ -59,7 +59,7 @@ export function vaultSaltV2(chainId, { mainKeyHash, recPubSeed, recRoot, guardia
   return bytesToHex(keccak_256(concat(word(chainId), b32(mainKeyHash), b32(recPubSeed), b32(recRoot), ...guardianWords(guardians))));
 }
 
-/** Lower-case address QVaultFactoryV2 at `factoryV2` deploys the vault for these arguments to. */
+/** Lower-case address KeycoveFactoryV2 at `factoryV2` deploys the vault for these arguments to. */
 export function computeVaultAddressV2({ chainId, factoryV2, mlDsaVerifier, recoveryVerifier, mainKeyHash, recPubSeed, recRoot, guardians }) {
   for (const [n, a] of [['factoryV2', factoryV2], ['mlDsaVerifier', mlDsaVerifier], ['recoveryVerifier', recoveryVerifier]]) {
     if (typeof a !== 'string' || !ADDR.test(a)) throw new TypeError(`${n} must be an address`);

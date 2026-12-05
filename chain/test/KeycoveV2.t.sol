@@ -2,7 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {Test, Vm} from "forge-std/Test.sol";
-import {QVaultV2} from "../src/QVaultV2.sol";
+import {KeycoveV2} from "../src/KeycoveV2.sol";
 import {IMlDsa65Verifier} from "../src/interfaces/IMlDsa65Verifier.sol";
 import {IPQVerifier} from "../src/interfaces/IPQVerifier.sol";
 import {MlDsa65Verifier} from "../src/verifiers/MlDsa65Verifier.sol";
@@ -16,7 +16,7 @@ import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
 
 /// @notice Receiver that re-enters `execute` once from its `receive` hook and records the outcome.
 contract ReentererV2 {
-    QVaultV2 public vault;
+    KeycoveV2 public vault;
     uint8 public kind;
     bytes public params;
     bytes public pk;
@@ -25,7 +25,7 @@ contract ReentererV2 {
     bool public reentrySucceeded;
     bytes public reentryError;
 
-    function arm(QVaultV2 v, uint8 k, bytes calldata p, bytes calldata key, bytes calldata s) external {
+    function arm(KeycoveV2 v, uint8 k, bytes calldata p, bytes calldata key, bytes calldata s) external {
         vault = v;
         kind = k;
         params = p;
@@ -53,14 +53,14 @@ contract RejectingReceiverV2 {
 /// @notice A daily key that is a contract: it pays itself, and from its ETH `receive` hook or its token callback
 /// (CallbackERC20) re-enters dailySpend once, recording the outcome.
 contract ReentrantDailyKey {
-    QVaultV2 public vault;
+    KeycoveV2 public vault;
     address public reToken;
     uint256 public reAmount;
     bool public attempted;
     bool public reentrySucceeded;
     bytes public reentryError;
 
-    function arm(QVaultV2 v, address token, uint256 amount) external {
+    function arm(KeycoveV2 v, address token, uint256 amount) external {
         vault = v;
         reToken = token;
         reAmount = amount;
@@ -92,14 +92,14 @@ contract ReentrantDailyKey {
 /// @notice An agent that is a contract: it pays itself, and from its ETH `receive` hook or its token callback
 /// (CallbackERC20) re-enters agentSpend once, recording the outcome.
 contract ReentrantAgent {
-    QVaultV2 public vault;
+    KeycoveV2 public vault;
     address public reToken;
     uint256 public reAmount;
     bool public attempted;
     bool public reentrySucceeded;
     bytes public reentryError;
 
-    function arm(QVaultV2 v, address token, uint256 amount) external {
+    function arm(KeycoveV2 v, address token, uint256 amount) external {
         vault = v;
         reToken = token;
         reAmount = amount;
@@ -128,7 +128,7 @@ contract ReentrantAgent {
     }
 }
 
-/// @notice QVaultV2: main-key path (kinds 0-11), recovery key, guardians, the 48-hour delay, the sentinel freeze, the
+/// @notice KeycoveV2: main-key path (kinds 0-11), recovery key, guardians, the 48-hour delay, the sentinel freeze, the
 /// daily key and agent keys.
 ///
 /// Signatures come from test/vectors/v2-fixtures.json (scripts/make-v2-fixtures.mjs), signed in JS for a vault at
@@ -140,7 +140,7 @@ contract ReentrantAgent {
 /// The recovery key is the sparse WOTS+ Merkle tree "rec0" of the fixture file (SparseWotsTree; leaves 0-3 and 1023
 /// can sign), whose key the generator recomputed; recovery signatures are made here over the recovery digest computed
 /// from the formula (_specRecoveryDigest), after asserting vault.recoveryDigest(h) equals it.
-contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
+contract KeycoveV2Test is Test, MlDsaFixtures, TxGas {
     uint8 constant TRANSFER_ETH = 0;
     uint8 constant TRANSFER_ERC20 = 1;
     uint8 constant ROTATE_MAIN = 2;
@@ -161,8 +161,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     uint256 constant SIG_BYTES = 3309;
 
-    bytes32 constant REC_SEED = keccak256("qvault v2 test recovery pubSeed");
-    bytes32 constant REC_ROOT = keccak256("qvault v2 test recovery root");
+    bytes32 constant REC_SEED = keccak256("keycove v2 test recovery pubSeed");
+    bytes32 constant REC_ROOT = keccak256("keycove v2 test recovery root");
     address constant G1 = FIX_G1;
     address constant G2 = FIX_G2;
     address constant G3 = FIX_G3;
@@ -190,7 +190,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     MlDsa65Verifier ml;
     WotsMerkleVerifier wots;
     GasMeter meter;
-    QVaultV2 vault;
+    KeycoveV2 vault;
 
     bytes pkMain;
     bytes32 hMain;
@@ -249,9 +249,9 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         return abi.encode(address(ml), address(wots), mainHash, recSeed, recRoot, g);
     }
 
-    function _deploy(address target, bytes32 mainHash, address[3] memory g) internal returns (QVaultV2) {
-        deployCodeTo("QVaultV2.sol:QVaultV2", _args(mainHash, g), target);
-        return QVaultV2(payable(target));
+    function _deploy(address target, bytes32 mainHash, address[3] memory g) internal returns (KeycoveV2) {
+        deployCodeTo("KeycoveV2.sol:KeycoveV2", _args(mainHash, g), target);
+        return KeycoveV2(payable(target));
     }
 
     function _pk(string memory key) internal view returns (bytes memory) {
@@ -265,7 +265,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     /// @dev Spec digest, computed independently of the vault.
     function _specDigest(address v, uint256 n, uint8 kind, bytes memory params) internal view returns (bytes32) {
-        return keccak256(abi.encode(keccak256("QVAULT_V2_ACTION"), block.chainid, v, n, kind, keccak256(params)));
+        return keccak256(abi.encode(keccak256("KEYCOVE_V2_ACTION"), block.chainid, v, n, kind, keccak256(params)));
     }
 
     /// @dev Loads fixture `name` and checks it against what this test builds and what the vault would sign now.
@@ -297,7 +297,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     /// @dev Spec recovery digest, computed independently of the vault.
     function _specRecoveryDigest(address v, uint256 rn, bytes32 h) internal view returns (bytes32) {
-        return keccak256(abi.encode(keccak256("QVAULT_V2_RECOVERY"), block.chainid, v, rn, h));
+        return keccak256(abi.encode(keccak256("KEYCOVE_V2_RECOVERY"), block.chainid, v, rn, h));
     }
 
     /// @dev Recovery signature by `t`'s `leaf` over the spec digest for `h` at the vault's current recovery nonce.
@@ -376,15 +376,15 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     }
 
     function test_constructorRejectsUnregisteredMainKey() public {
-        vm.expectRevert(QVaultV2.KeyNotRegistered.selector);
-        new QVaultV2(ml, wots, hUnreg, REC_SEED, REC_ROOT, _guardians(G1, G2, G3));
-        vm.expectRevert(QVaultV2.KeyNotRegistered.selector);
-        new QVaultV2(ml, wots, bytes32(0), REC_SEED, REC_ROOT, _guardians(G1, G2, G3));
+        vm.expectRevert(KeycoveV2.KeyNotRegistered.selector);
+        new KeycoveV2(ml, wots, hUnreg, REC_SEED, REC_ROOT, _guardians(G1, G2, G3));
+        vm.expectRevert(KeycoveV2.KeyNotRegistered.selector);
+        new KeycoveV2(ml, wots, bytes32(0), REC_SEED, REC_ROOT, _guardians(G1, G2, G3));
     }
 
     function test_constructorGuardians() public {
         // All zero: guardians disabled, allowed.
-        QVaultV2 v = new QVaultV2(ml, wots, hMain, REC_SEED, REC_ROOT, _guardians(address(0), address(0), address(0)));
+        KeycoveV2 v = new KeycoveV2(ml, wots, hMain, REC_SEED, REC_ROOT, _guardians(address(0), address(0), address(0)));
         assertEq(v.guardians(0), address(0));
         address[3][5] memory bad = [
             _guardians(G1, G1, G3),
@@ -394,8 +394,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
             _guardians(address(0), address(0), G3)
         ];
         for (uint256 i; i < bad.length; ++i) {
-            vm.expectRevert(QVaultV2.BadGuardians.selector);
-            new QVaultV2(ml, wots, hMain, REC_SEED, REC_ROOT, bad[i]);
+            vm.expectRevert(KeycoveV2.BadGuardians.selector);
+            new KeycoveV2(ml, wots, hMain, REC_SEED, REC_ROOT, bad[i]);
         }
     }
 
@@ -422,16 +422,16 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         FixtureCase memory c = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
 
         // Another vault with the same main key: different digest, signature refused.
-        QVaultV2 twin = _deploy(TWIN, hMain, _guardians(G1, G2, G3));
+        KeycoveV2 twin = _deploy(TWIN, hMain, _guardians(G1, G2, G3));
         vm.deal(TWIN, 10 ether);
         assertTrue(twin.digest(c.kind, c.params) != c.digest, "digest binds the vault");
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         twin.execute(c.kind, c.params, pkMain, c.sig);
 
         // Same vault on another chain: different digest, signature refused.
         vm.chainId(84532);
         assertTrue(vault.digest(c.kind, c.params) != c.digest, "digest binds the chain id");
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.execute(c.kind, c.params, pkMain, c.sig);
         _assertUntouched();
 
@@ -472,7 +472,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_transferERC20ToNonContractReverts() public {
         FixtureCase memory c = _case("erc20_nocode", TRANSFER_ERC20, abi.encode(FIX_NOCODE, FIX_ALICE, 1));
-        vm.expectRevert(QVaultV2.TransferFailed.selector);
+        vm.expectRevert(KeycoveV2.TransferFailed.selector);
         _exec(c);
         _assertUntouched();
     }
@@ -480,7 +480,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_transferERC20InsufficientReverts() public {
         MockERC20(FIX_TOKEN).mint(address(vault), 1e18);
         FixtureCase memory c = _case("erc20_insufficient", TRANSFER_ERC20, abi.encode(FIX_TOKEN, FIX_ALICE, 1000e18));
-        vm.expectRevert(QVaultV2.TransferFailed.selector);
+        vm.expectRevert(KeycoveV2.TransferFailed.selector);
         _exec(c);
         _assertUntouched();
         assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 1e18);
@@ -488,14 +488,14 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_transferMoreThanBalanceReverts() public {
         FixtureCase memory c = _case("eth_too_much", TRANSFER_ETH, _ethParams(FIX_ALICE, 11 ether));
-        vm.expectRevert(QVaultV2.TransferFailed.selector);
+        vm.expectRevert(KeycoveV2.TransferFailed.selector);
         _exec(c);
         _assertUntouched();
     }
 
     function test_transferToRejectingReceiverReverts() public {
         FixtureCase memory c = _case("eth_rejected", TRANSFER_ETH, _ethParams(FIX_REJECT, 1 ether));
-        vm.expectRevert(QVaultV2.TransferFailed.selector);
+        vm.expectRevert(KeycoveV2.TransferFailed.selector);
         _exec(c);
         _assertUntouched();
     }
@@ -516,10 +516,10 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         bytes memory p = _ethParams(FIX_ALICE, 1 ether);
         FixtureCase memory old = _case("main_after_rotate", TRANSFER_ETH, p);
         assertEq(old.key, "main");
-        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vm.expectRevert(KeycoveV2.WrongKey.selector);
         vault.execute(TRANSFER_ETH, p, pkMain, old.sig);
         // ...and it cannot pass by presenting the new key with the old key's signature.
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.execute(TRANSFER_ETH, p, pkNext, old.sig);
 
         // The new key works.
@@ -532,21 +532,21 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_rotateToUnregisteredReverts() public {
         FixtureCase memory c = _case("rotate_unregistered", ROTATE_MAIN, abi.encode(hUnreg));
-        vm.expectRevert(QVaultV2.KeyNotRegistered.selector);
+        vm.expectRevert(KeycoveV2.KeyNotRegistered.selector);
         _exec(c);
         _assertUntouched();
     }
 
     function test_rotateToZeroReverts() public {
         FixtureCase memory c = _case("rotate_zero", ROTATE_MAIN, abi.encode(bytes32(0)));
-        vm.expectRevert(QVaultV2.KeyNotRegistered.selector);
+        vm.expectRevert(KeycoveV2.KeyNotRegistered.selector);
         _exec(c);
         _assertUntouched();
     }
 
     function test_rotateToSameReverts() public {
         FixtureCase memory c = _case("rotate_same", ROTATE_MAIN, abi.encode(hMain));
-        vm.expectRevert(QVaultV2.SameKey.selector);
+        vm.expectRevert(KeycoveV2.SameKey.selector);
         _exec(c);
         _assertUntouched();
     }
@@ -575,7 +575,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         address[] memory tokens = new address[](1);
         tokens[0] = FIX_NOCODE;
         FixtureCase memory c = _case("migrate_nocode", MIGRATE, abi.encode(FIX_NEW_VAULT, tokens));
-        vm.expectRevert(QVaultV2.TransferFailed.selector);
+        vm.expectRevert(KeycoveV2.TransferFailed.selector);
         _exec(c);
         _assertUntouched();
     }
@@ -586,12 +586,12 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         FixtureCase memory c0 = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
         // A signature for the next nonce is refused before its turn.
         FixtureCase memory c1 = _caseAt("eth_transfer_n1", TRANSFER_ETH, _ethParams(FIX_ALICE, 2 ether), 1);
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.execute(c1.kind, c1.params, pkMain, c1.sig);
 
         _exec(c0);
         // Exact replay of the executed call: nonce moved, digest changed.
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         _exec(c0);
         assertEq(vault.nonce(), 1);
 
@@ -607,14 +607,14 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         FixtureCase memory byNext = _fixtureCase("eth_transfer_by_next");
         assertEq(byNext.digest, c.digest);
         assertTrue(ml.verify(pkNext, byNext.digest, byNext.sig), "the signature itself is valid");
-        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vm.expectRevert(KeycoveV2.WrongKey.selector);
         vault.execute(c.kind, c.params, pkNext, byNext.sig);
         // Unregistered key, truncated / extended / empty / bit-flipped main key.
         bytes memory shortPk = new bytes(pkMain.length - 1);
         for (uint256 i; i < shortPk.length; ++i) shortPk[i] = pkMain[i];
         bytes[5] memory bad = [pkUnreg, shortPk, bytes.concat(pkMain, hex"00"), bytes(""), _flip(pkMain, 8 * 100)];
         for (uint256 i; i < bad.length; ++i) {
-            vm.expectRevert(QVaultV2.WrongKey.selector);
+            vm.expectRevert(KeycoveV2.WrongKey.selector);
             vault.execute(c.kind, c.params, bad[i], c.sig);
         }
         _assertUntouched();
@@ -630,7 +630,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         bytes[5] memory bad =
             [shortSig, bytes.concat(c.sig, hex"00"), bytes.concat(c.sig, c.sig), bytes(""), new bytes(SIG_BYTES)];
         for (uint256 i; i < bad.length; ++i) {
-            vm.expectRevert(QVaultV2.InvalidSignature.selector);
+            vm.expectRevert(KeycoveV2.InvalidSignature.selector);
             vault.execute(c.kind, c.params, pkMain, bad[i]);
         }
         _assertUntouched();
@@ -640,13 +640,13 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         FixtureCase memory c = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
         uint256[6] memory bits = [uint256(0), 47 * 8 + 7, 48 * 8, 1000 * 8 + 3, 3248 * 8, 3308 * 8 + 7];
         for (uint256 i; i < bits.length; ++i) {
-            vm.expectRevert(QVaultV2.InvalidSignature.selector);
+            vm.expectRevert(KeycoveV2.InvalidSignature.selector);
             vault.execute(c.kind, c.params, pkMain, _flip(c.sig, bits[i]));
         }
         // The signature over other params, or the same params under another kind.
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.execute(TRANSFER_ETH, _ethParams(FIX_ALICE, 2 ether), pkMain, c.sig);
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.execute(MIGRATE, c.params, pkMain, c.sig);
         _assertUntouched();
         _exec(c);
@@ -657,7 +657,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function testFuzz_tamperedSigReverts(uint256 bit) public {
         FixtureCase memory c = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
         bit = bound(bit, 0, SIG_BYTES * 8 - 1);
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.execute(c.kind, c.params, pkMain, _flip(c.sig, bit));
     }
 
@@ -666,12 +666,12 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         // Kinds 0-11 exist; anything above 11 is unknown, checked before the key and the signature.
         uint8[5] memory kinds = [uint8(12), 13, 64, 128, 255];
         for (uint256 i; i < kinds.length; ++i) {
-            vm.expectRevert(abi.encodeWithSelector(QVaultV2.UnknownKind.selector, kinds[i]));
+            vm.expectRevert(abi.encodeWithSelector(KeycoveV2.UnknownKind.selector, kinds[i]));
             vault.execute(kinds[i], c.params, pkMain, c.sig);
         }
         // Kinds 8 and 9 pass the gate: the signature (made for kind 0) is checked and fails.
         for (uint8 k = 8; k <= 9; ++k) {
-            vm.expectRevert(QVaultV2.InvalidSignature.selector);
+            vm.expectRevert(KeycoveV2.InvalidSignature.selector);
             vault.execute(k, c.params, pkMain, c.sig);
         }
         _assertUntouched();
@@ -680,12 +680,12 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     // ---------------------------------------------------------------- recovery: construction and digest
 
     function test_constructorRejectsZeroRecoveryKey() public {
-        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
-        new QVaultV2(ml, wots, hMain, bytes32(0), REC_ROOT, _guardians(G1, G2, G3));
-        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
-        new QVaultV2(ml, wots, hMain, REC_SEED, bytes32(0), _guardians(G1, G2, G3));
-        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
-        new QVaultV2(ml, wots, hMain, bytes32(0), bytes32(0), _guardians(G1, G2, G3));
+        vm.expectRevert(KeycoveV2.BadRecoveryKey.selector);
+        new KeycoveV2(ml, wots, hMain, bytes32(0), REC_ROOT, _guardians(G1, G2, G3));
+        vm.expectRevert(KeycoveV2.BadRecoveryKey.selector);
+        new KeycoveV2(ml, wots, hMain, REC_SEED, bytes32(0), _guardians(G1, G2, G3));
+        vm.expectRevert(KeycoveV2.BadRecoveryKey.selector);
+        new KeycoveV2(ml, wots, hMain, bytes32(0), bytes32(0), _guardians(G1, G2, G3));
     }
 
     function test_constructorEmitsConfiguration() public {
@@ -693,7 +693,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         emit RecoverySet(REC_SEED, REC_ROOT);
         vm.expectEmit(false, false, false, true);
         emit GuardiansSet(_guardians(G1, G2, G3));
-        new QVaultV2(ml, wots, hMain, REC_SEED, REC_ROOT, _guardians(G1, G2, G3));
+        new KeycoveV2(ml, wots, hMain, REC_SEED, REC_ROOT, _guardians(G1, G2, G3));
     }
 
     function test_recoveryDigestMatchesSpec() public {
@@ -717,7 +717,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         vm.chainId(84532);
         assertTrue(vault.recoveryDigest(h) != d, "binds the chain id");
         vm.chainId(FIX_CHAIN_ID);
-        QVaultV2 twin = _deploy(TWIN, hMain, _guardians(G1, G2, G3));
+        KeycoveV2 twin = _deploy(TWIN, hMain, _guardians(G1, G2, G3));
         assertEq(twin.recoveryDigest(hNext), _specRecoveryDigest(TWIN, 0, hNext));
         assertTrue(twin.recoveryDigest(hNext) != _specRecoveryDigest(address(vault), 0, hNext), "binds the vault");
     }
@@ -737,7 +737,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.mainKeyHash(), hMain, "nothing changes before finalize");
 
         vm.warp(eta - 1);
-        vm.expectRevert(QVaultV2.TooEarly.selector);
+        vm.expectRevert(KeycoveV2.TooEarly.selector);
         vault.finalizeRecovery();
         assertEq(vault.mainKeyHash(), hMain);
 
@@ -752,12 +752,12 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _assertNoPending();
 
         // Finalize twice.
-        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vm.expectRevert(KeycoveV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
 
         // The old main key is refused, the new one works (same nonce 0).
         FixtureCase memory old = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
-        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vm.expectRevert(KeycoveV2.WrongKey.selector);
         _exec(old);
         FixtureCase memory nw = _case("eth_transfer_by_next", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
         vault.execute(nw.kind, nw.params, pkNext, nw.sig);
@@ -773,10 +773,10 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     }
 
     function test_finalizeWithoutProposalReverts() public {
-        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vm.expectRevert(KeycoveV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
         vm.warp(T0 + 30 days);
-        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vm.expectRevert(KeycoveV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
     }
 
@@ -785,7 +785,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _propose(0, hNext);
         vm.warp(T0 + DELAY);
         vm.mockCall(address(ml), abi.encodeCall(IMlDsa65Verifier.isRegistered, (hNext)), abi.encode(false));
-        vm.expectRevert(QVaultV2.KeyNotRegistered.selector);
+        vm.expectRevert(KeycoveV2.KeyNotRegistered.selector);
         vault.finalizeRecovery();
         vm.clearMockedCalls();
         vault.finalizeRecovery();
@@ -795,7 +795,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_proposeToBadKeyReverts() public {
         bytes32[3] memory bad = [hUnreg, bytes32(0), hMain];
         bytes4[3] memory errs =
-            [QVaultV2.KeyNotRegistered.selector, QVaultV2.KeyNotRegistered.selector, QVaultV2.SameKey.selector];
+            [KeycoveV2.KeyNotRegistered.selector, KeycoveV2.KeyNotRegistered.selector, KeycoveV2.SameKey.selector];
         for (uint256 i; i < 3; ++i) {
             bytes memory sig = _recSig(rec0, 0, bad[i]); // a valid recovery signature over that very key
             vm.expectRevert(errs[i]);
@@ -809,14 +809,14 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_secondProposalWhilePendingReverts() public {
         _propose(0, hNext);
         bytes memory sig = _recSig(rec0, 1, hThird);
-        vm.expectRevert(QVaultV2.RecoveryPending.selector);
+        vm.expectRevert(KeycoveV2.RecoveryPending.selector);
         vault.proposeRecovery(hThird, sig);
         sig = _recSig(rec0, 1, hNext);
-        vm.expectRevert(QVaultV2.RecoveryPending.selector);
+        vm.expectRevert(KeycoveV2.RecoveryPending.selector);
         vault.proposeRecovery(hNext, sig);
         // Guardians cannot open (or pre-approve) a second one either.
         vm.prank(G1);
-        vm.expectRevert(QVaultV2.RecoveryPending.selector);
+        vm.expectRevert(KeycoveV2.RecoveryPending.selector);
         vault.approveRecovery(hThird);
         assertEq(vault.approvals(0, hThird), 0);
         assertEq(vault.recoveryNonce(), 1);
@@ -840,12 +840,12 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
             _recSig(rec0, 0, hThird) // signature over another key hash
         ];
         for (uint256 i; i < bad.length; ++i) {
-            vm.expectRevert(QVaultV2.InvalidSignature.selector);
+            vm.expectRevert(KeycoveV2.InvalidSignature.selector);
             vault.proposeRecovery(hNext, bad[i]);
         }
         // A main-key style digest signed by the recovery key is not a recovery digest.
         bytes memory wrongDomain = rec0.signLeaf(0, vault.digest(ROTATE_MAIN, abi.encode(hNext)));
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.proposeRecovery(hNext, wrongDomain);
 
         assertEq(vault.recoveryNonce(), 0);
@@ -860,10 +860,10 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         bytes memory call_ =
             abi.encodeCall(IPQVerifier.verify, (abi.encode(recSeed, recRoot), vault.recoveryDigest(hNext), sig));
         vm.mockCall(address(wots), call_, abi.encode(false, uint256(0)));
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.proposeRecovery(hNext, sig);
         vm.mockCall(address(wots), call_, abi.encode(true, uint256(1024)));
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.proposeRecovery(hNext, sig);
         vm.clearMockedCalls();
         assertEq(vault.recoveryNonce(), 0);
@@ -873,11 +873,11 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_recoverySigBindsChainAndVault() public {
         bytes memory sig = _recSig(rec0, 0, hNext);
-        QVaultV2 twin = _deploy(TWIN, hMain, _guardians(G1, G2, G3)); // same recovery key, other address
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        KeycoveV2 twin = _deploy(TWIN, hMain, _guardians(G1, G2, G3)); // same recovery key, other address
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         twin.proposeRecovery(hNext, sig);
         vm.chainId(84532);
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.proposeRecovery(hNext, sig);
         vm.chainId(FIX_CHAIN_ID);
         vault.proposeRecovery(hNext, sig);
@@ -906,10 +906,10 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _assertNoPending();
         assertEq(vault.nonce(), 1);
         assertEq(vault.guardianEpoch(), 1);
-        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vm.expectRevert(KeycoveV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
         vm.warp(eta + 30 days);
-        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vm.expectRevert(KeycoveV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
         assertEq(vault.mainKeyHash(), hMain);
     }
@@ -918,10 +918,10 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _propose(0, hNext);
         FixtureCase memory byNext = _fixtureCase("cancel_by_next_n0"); // the proposed key cannot cancel
         assertEq(byNext.digest, _specDigest(address(vault), 0, CANCEL_RECOVERY, ""));
-        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vm.expectRevert(KeycoveV2.WrongKey.selector);
         vault.execute(CANCEL_RECOVERY, "", pkNext, byNext.sig);
         FixtureCase memory c = _case("cancel_n0", CANCEL_RECOVERY, "");
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.execute(CANCEL_RECOVERY, "", pkMain, _flip(c.sig, 77));
         _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
     }
@@ -944,7 +944,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _exec(_case("cancel_n0", CANCEL_RECOVERY, ""));
         assertEq(vault.recoveryNonce(), 1);
         assertTrue(vault.recoveryDigest(hNext) != d0, "recoveryNonce moved: new digest");
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.proposeRecovery(hNext, sig);
         _assertNoPending();
         // A fresh leaf over the new digest works.
@@ -957,7 +957,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _exec(_case("cancel_n0", CANCEL_RECOVERY, ""));
         // Leaf 0 signing the new (valid) digest: refused, it signed before.
         bytes memory again = _recSig(rec0, 0, hNext);
-        vm.expectRevert(abi.encodeWithSelector(QVaultV2.LeafUsed.selector, 0));
+        vm.expectRevert(abi.encodeWithSelector(KeycoveV2.LeafUsed.selector, 0));
         vault.proposeRecovery(hNext, again);
         assertEq(vault.recoveryNonce(), 1);
         _assertNoPending();
@@ -985,7 +985,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.recoveryNonce(), 0, "guardian proposals use no recovery leaf");
 
         vm.warp(eta - 1);
-        vm.expectRevert(QVaultV2.TooEarly.selector);
+        vm.expectRevert(KeycoveV2.TooEarly.selector);
         vault.finalizeRecovery();
         vm.warp(eta);
         vault.finalizeRecovery();
@@ -997,7 +997,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_sameGuardianTwiceDoesNotCreateProposal() public {
         _approve(G2, hNext);
         vm.prank(G2);
-        vm.expectRevert(QVaultV2.AlreadyApproved.selector);
+        vm.expectRevert(KeycoveV2.AlreadyApproved.selector);
         vault.approveRecovery(hNext);
         _assertNoPending();
         assertEq(vault.approvals(0, hNext), 2);
@@ -1025,7 +1025,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _approve(G2, hNext);
         _assertNoPending(); // G1's old approval is gone
         vm.prank(G3); // removed guardian
-        vm.expectRevert(QVaultV2.NotGuardian.selector);
+        vm.expectRevert(KeycoveV2.NotGuardian.selector);
         vault.approveRecovery(hNext);
         _approve(G4, hNext);
         _assertPending(hNext, uint64(T0) + DELAY, SOURCE_GUARDIANS);
@@ -1063,7 +1063,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         address[3] memory others = [address(0xBAD), address(0), address(vault)];
         for (uint256 i; i < 3; ++i) {
             vm.prank(others[i]);
-            vm.expectRevert(QVaultV2.NotGuardian.selector);
+            vm.expectRevert(KeycoveV2.NotGuardian.selector);
             vault.approveRecovery(hNext);
         }
     }
@@ -1073,13 +1073,13 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         address[5] memory who = [G1, G2, G3, address(0), address(0xBAD)];
         for (uint256 i; i < who.length; ++i) {
             vm.prank(who[i]);
-            vm.expectRevert(QVaultV2.NotGuardian.selector);
+            vm.expectRevert(KeycoveV2.NotGuardian.selector);
             vault.approveRecovery(hNext);
         }
         // Same for a vault created without guardians.
-        QVaultV2 v = new QVaultV2(ml, wots, hMain, REC_SEED, REC_ROOT, _guardians(address(0), address(0), address(0)));
+        KeycoveV2 v = new KeycoveV2(ml, wots, hMain, REC_SEED, REC_ROOT, _guardians(address(0), address(0), address(0)));
         vm.prank(address(0));
-        vm.expectRevert(QVaultV2.NotGuardian.selector);
+        vm.expectRevert(KeycoveV2.NotGuardian.selector);
         v.approveRecovery(hNext);
     }
 
@@ -1094,7 +1094,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         ];
         for (uint256 i; i < 4; ++i) {
             FixtureCase memory c = _case(names[i], SET_GUARDIANS, abi.encode(sets[i]));
-            vm.expectRevert(QVaultV2.BadGuardians.selector);
+            vm.expectRevert(KeycoveV2.BadGuardians.selector);
             _exec(c);
         }
         _assertUntouched();
@@ -1105,7 +1105,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_approveToBadKeyReverts() public {
         bytes32[3] memory bad = [hUnreg, bytes32(0), hMain];
         bytes4[3] memory errs =
-            [QVaultV2.KeyNotRegistered.selector, QVaultV2.KeyNotRegistered.selector, QVaultV2.SameKey.selector];
+            [KeycoveV2.KeyNotRegistered.selector, KeycoveV2.KeyNotRegistered.selector, KeycoveV2.SameKey.selector];
         for (uint256 i; i < 3; ++i) {
             vm.prank(G1);
             vm.expectRevert(errs[i]);
@@ -1132,7 +1132,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
         // The old recovery key no longer signs.
         bytes memory oldSig = _recSig(rec0, 1, hNext);
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.proposeRecovery(hNext, oldSig);
         // The new key starts with an empty bitmap: its leaf 0 works although leaf 0 of the old key was used.
         assertFalse(vault.isRecoveryLeafUsed(0));
@@ -1143,7 +1143,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_setRecoveryRefusesInstalledKeys() public {
         FixtureCase memory cur = _case("set_recovery_rec0_n0", SET_RECOVERY, abi.encode(recSeed, recRoot));
-        vm.expectRevert(QVaultV2.KeyAlreadyUsed.selector);
+        vm.expectRevert(KeycoveV2.KeyAlreadyUsed.selector);
         _exec(cur);
         _assertUntouched();
 
@@ -1151,7 +1151,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         (bytes32 ps1, bytes32 rt1) = rec1.key();
         _exec(_case("set_recovery_rec1_n0", SET_RECOVERY, abi.encode(ps1, rt1)));
         FixtureCase memory back = _case("set_recovery_rec0_n1", SET_RECOVERY, abi.encode(recSeed, recRoot));
-        vm.expectRevert(QVaultV2.KeyAlreadyUsed.selector);
+        vm.expectRevert(KeycoveV2.KeyAlreadyUsed.selector);
         _exec(back);
         assertEq(vault.recPubSeed(), ps1);
         assertEq(vault.recoveryEpoch(), 1);
@@ -1162,10 +1162,10 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         SparseWotsTree rec1 = _recoveryTree("rec1");
         (bytes32 ps1, bytes32 rt1) = rec1.key();
         FixtureCase memory c = _case("set_recovery_zero_seed_n0", SET_RECOVERY, abi.encode(bytes32(0), rt1));
-        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
+        vm.expectRevert(KeycoveV2.BadRecoveryKey.selector);
         _exec(c);
         c = _case("set_recovery_zero_root_n0", SET_RECOVERY, abi.encode(ps1, bytes32(0)));
-        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
+        vm.expectRevert(KeycoveV2.BadRecoveryKey.selector);
         _exec(c);
         _assertUntouched();
         assertEq(vault.recoveryEpoch(), 0);
@@ -1186,10 +1186,10 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _assertNoPending();
         assertEq(vault.guardianEpoch(), 1);
         vm.warp(T0 + DELAY);
-        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vm.expectRevert(KeycoveV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
         vm.warp(T0 + 30 days);
-        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vm.expectRevert(KeycoveV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
         assertEq(vault.mainKeyHash(), hMain);
     }
@@ -1207,7 +1207,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _exec(c);
         _assertNoPending();
         vm.warp(T0 + DELAY);
-        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vm.expectRevert(KeycoveV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
         assertEq(vault.mainKeyHash(), hMain);
         // And the old approvals do not revive it.
@@ -1227,7 +1227,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _assertNoPending();
         assertEq(vault.guardianEpoch(), 1);
         vm.warp(T0 + DELAY);
-        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vm.expectRevert(KeycoveV2.NoPendingRecovery.selector);
         vault.finalizeRecovery();
         assertEq(vault.mainKeyHash(), hNext);
     }
@@ -1281,7 +1281,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function _assertFreezeRefused(address who) internal {
         vm.prank(who);
-        vm.expectRevert(QVaultV2.NotSentinel.selector);
+        vm.expectRevert(KeycoveV2.NotSentinel.selector);
         vault.freeze();
     }
 
@@ -1356,7 +1356,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
             _case("frozen_migrate_n1", MIGRATE, abi.encode(FIX_NEW_VAULT, tokens))
         ];
         for (uint256 i; i < spends.length; ++i) {
-            vm.expectRevert(QVaultV2.Frozen.selector);
+            vm.expectRevert(KeycoveV2.Frozen.selector);
             _exec(spends[i]);
         }
         assertEq(vault.nonce(), 1, "no nonce consumed");
@@ -1375,7 +1375,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
         // Only the main key unfreezes: another registered key with a valid signature is refused.
         FixtureCase memory byNext = _case("unfreeze_by_next_n1", UNFREEZE, "");
-        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vm.expectRevert(KeycoveV2.WrongKey.selector);
         vault.execute(byNext.kind, byNext.params, pkNext, byNext.sig);
 
         FixtureCase memory u = _case("unfreeze_n1", UNFREEZE, "");
@@ -1390,7 +1390,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
         // The spends refused while frozen were signed for nonce 1, now used: they stay dead.
         for (uint256 i; i < spends.length; ++i) {
-            vm.expectRevert(QVaultV2.InvalidSignature.selector);
+            vm.expectRevert(KeycoveV2.InvalidSignature.selector);
             _exec(spends[i]);
         }
         // Spends at the current nonce work again.
@@ -1457,11 +1457,11 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
         // The new key cannot spend while frozen either.
         FixtureCase memory spend = _case("frozen_eth_by_next_n1", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether));
-        vm.expectRevert(QVaultV2.Frozen.selector);
+        vm.expectRevert(KeycoveV2.Frozen.selector);
         _exec(spend);
         // The old main key can no longer unfreeze; the new one can.
         FixtureCase memory old = _case("unfreeze_n1", UNFREEZE, "");
-        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vm.expectRevert(KeycoveV2.WrongKey.selector);
         _exec(old);
         FixtureCase memory u = _case("unfreeze_by_next_n1", UNFREEZE, "");
         vm.expectEmit(false, false, false, true, address(vault));
@@ -1489,7 +1489,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         vault.freeze();
 
         FixtureCase memory spend = _case("eth_n2", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether));
-        vm.expectRevert(QVaultV2.Frozen.selector);
+        vm.expectRevert(KeycoveV2.Frozen.selector);
         _exec(spend);
 
         _exec(_case("set_sentinel_zero_n2", SET_SENTINEL, abi.encode(address(0))));
@@ -1515,21 +1515,21 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         bytes[4] memory pks = [pkNext, pkUnreg, bytes(""), pkMain];
         bytes[4] memory sigs = [byNext.sig, c.sig, c.sig, _flip(c.sig, 8 * 100)];
         for (uint256 i; i < pks.length; ++i) {
-            vm.expectRevert(QVaultV2.Frozen.selector);
+            vm.expectRevert(KeycoveV2.Frozen.selector);
             vault.execute(TRANSFER_ETH, c.params, pks[i], sigs[i]);
         }
-        vm.expectRevert(QVaultV2.Frozen.selector);
+        vm.expectRevert(KeycoveV2.Frozen.selector);
         vault.execute(TRANSFER_ERC20, c.params, pkNext, new bytes(SIG_BYTES - 1));
-        vm.expectRevert(QVaultV2.Frozen.selector);
+        vm.expectRevert(KeycoveV2.Frozen.selector);
         vault.execute(MIGRATE, c.params, bytes(""), bytes(""));
         // The kind gate comes first.
-        vm.expectRevert(abi.encodeWithSelector(QVaultV2.UnknownKind.selector, uint8(12)));
+        vm.expectRevert(abi.encodeWithSelector(KeycoveV2.UnknownKind.selector, uint8(12)));
         vault.execute(12, c.params, pkNext, byNext.sig);
         // Non-spend kinds are not gated by the freeze: the key check applies.
         FixtureCase memory u = _case("unfreeze_by_next_n1", UNFREEZE, "");
-        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vm.expectRevert(KeycoveV2.WrongKey.selector);
         vault.execute(u.kind, u.params, pkNext, u.sig);
-        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vm.expectRevert(KeycoveV2.InvalidSignature.selector);
         vault.execute(UNFREEZE, "", pkMain, _flip(c.sig, 8 * 100));
         assertEq(vault.nonce(), 1, "no nonce consumed");
         assertEq(address(vault).balance, 10 ether);
@@ -1613,11 +1613,11 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     }
 
     function _overLimit(uint256 remaining) internal pure returns (bytes memory) {
-        return abi.encodeWithSelector(QVaultV2.OverLimit.selector, remaining);
+        return abi.encodeWithSelector(KeycoveV2.OverLimit.selector, remaining);
     }
 
     function _noLimit(address token) internal pure returns (bytes memory) {
-        return abi.encodeWithSelector(QVaultV2.NoLimit.selector, token);
+        return abi.encodeWithSelector(KeycoveV2.NoLimit.selector, token);
     }
 
     function _bytes4(bytes4 s) internal pure returns (bytes memory) {
@@ -1749,12 +1749,12 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         // No daily key by default: nobody, not even address(0), can spend.
         address[4] memory none = [FIX_D1, address(0), FIX_ALICE, address(this)];
         for (uint256 i; i < none.length; ++i) {
-            _dspendReverts(none[i], ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+            _dspendReverts(none[i], ETH, FIX_ALICE, 1, _bytes4(KeycoveV2.NotDailyKey.selector));
         }
         _setDailyA();
         address[7] memory others = [FIX_D2, FIX_ALICE, G1, FIX_S1, address(vault), address(this), address(0)];
         for (uint256 i; i < others.length; ++i) {
-            _dspendReverts(others[i], ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+            _dspendReverts(others[i], ETH, FIX_ALICE, 1, _bytes4(KeycoveV2.NotDailyKey.selector));
         }
         assertEq(address(vault).balance, 10 ether);
     }
@@ -1772,7 +1772,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.dailySpent(ETH), 0);
         address[2] memory callers = [FIX_D1, address(0)];
         for (uint256 i; i < callers.length; ++i) {
-            _dspendReverts(callers[i], ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+            _dspendReverts(callers[i], ETH, FIX_ALICE, 1, _bytes4(KeycoveV2.NotDailyKey.selector));
         }
         assertEq(FIX_ALICE.balance, 0.5 ether);
     }
@@ -1817,7 +1817,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.dailyKey(), FIX_D2);
         assertEq(vault.dailySpent(ETH), 0);
         assertEq(vault.dailySpent(FIX_TOKEN), 0);
-        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _bytes4(KeycoveV2.NotDailyKey.selector));
         _dspend(FIX_D2, ETH, FIX_ALICE, 1 ether);
         _dspendReverts(FIX_D2, ETH, FIX_ALICE, 1, _overLimit(0));
 
@@ -1825,7 +1825,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.dailySpent(ETH), 1 ether, "back to D1: its spends of today still count");
         assertEq(vault.dailySpent(FIX_TOKEN), 20e18);
         _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _overLimit(0));
-        _dspendReverts(FIX_D2, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+        _dspendReverts(FIX_D2, ETH, FIX_ALICE, 1, _bytes4(KeycoveV2.NotDailyKey.selector));
         _dspendReverts(FIX_D1, FIX_TOKEN, FIX_ALICE, 30e18 + 1, _overLimit(30e18));
         assertEq(FIX_ALICE.balance, 2 ether);
     }
@@ -1852,9 +1852,9 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _setDailyA();
         address[2] memory tokens = [ETH, FIX_TOKEN];
         for (uint256 i; i < tokens.length; ++i) {
-            _dspendReverts(FIX_D1, tokens[i], address(0), 1, _bytes4(QVaultV2.BadRecipient.selector));
-            _dspendReverts(FIX_D1, tokens[i], address(vault), 1, _bytes4(QVaultV2.BadRecipient.selector));
-            _dspendReverts(FIX_D1, tokens[i], FIX_ALICE, 0, _bytes4(QVaultV2.BadPolicy.selector));
+            _dspendReverts(FIX_D1, tokens[i], address(0), 1, _bytes4(KeycoveV2.BadRecipient.selector));
+            _dspendReverts(FIX_D1, tokens[i], address(vault), 1, _bytes4(KeycoveV2.BadRecipient.selector));
+            _dspendReverts(FIX_D1, tokens[i], FIX_ALICE, 0, _bytes4(KeycoveV2.BadPolicy.selector));
             assertEq(vault.dailySpent(tokens[i]), 0);
         }
         assertEq(address(vault).balance, 10 ether);
@@ -1865,24 +1865,24 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     /// without code (misconfigured token) never pays out.
     function test_dailySpendFailedTransferRecordsNothing() public {
         _setDailyA();
-        _dspendReverts(FIX_D1, ETH, FIX_REJECT, 1 ether, _bytes4(QVaultV2.TransferFailed.selector));
+        _dspendReverts(FIX_D1, ETH, FIX_REJECT, 1 ether, _bytes4(KeycoveV2.TransferFailed.selector));
         assertEq(vault.dailySpent(ETH), 0);
         vm.deal(address(vault), 0.5 ether);
-        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1 ether, _bytes4(QVaultV2.TransferFailed.selector));
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1 ether, _bytes4(KeycoveV2.TransferFailed.selector));
         assertEq(vault.dailySpent(ETH), 0);
         // ERC-20 balance too low: the token reverts.
         _dspend(FIX_D1, FIX_NR_TOKEN, FIX_ALICE, 30e18);
         vm.warp(_nextDayStart());
         vm.prank(address(vault));
         NoReturnERC20(FIX_NR_TOKEN).transfer(FIX_ALICE, 60e18); // leaves the vault 10
-        _dspendReverts(FIX_D1, FIX_NR_TOKEN, FIX_ALICE, 11e18, _bytes4(QVaultV2.TransferFailed.selector));
+        _dspendReverts(FIX_D1, FIX_NR_TOKEN, FIX_ALICE, 11e18, _bytes4(KeycoveV2.TransferFailed.selector));
         assertEq(vault.dailySpent(FIX_NR_TOKEN), 0);
     }
 
     function test_dailySpendNoCodeTokenReverts() public {
         _exec(_case("daily_nocode_n0", SET_DAILY_KEY, abi.encode(FIX_D1, _addrs(FIX_NOCODE), _nums(1 ether))));
         assertEq(vault.dailyLimit(FIX_NOCODE), 1 ether);
-        _dspendReverts(FIX_D1, FIX_NOCODE, FIX_ALICE, 1, _bytes4(QVaultV2.TransferFailed.selector));
+        _dspendReverts(FIX_D1, FIX_NOCODE, FIX_ALICE, 1, _bytes4(KeycoveV2.TransferFailed.selector));
         assertEq(vault.dailySpent(FIX_NOCODE), 0);
     }
 
@@ -1895,8 +1895,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         vault.freeze();
         address[3] memory tokens = [ETH, FIX_TOKEN, FIX_NR_TOKEN];
         for (uint256 i; i < tokens.length; ++i) {
-            _dspendReverts(FIX_D1, tokens[i], FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
-            _dspendReverts(FIX_ALICE, tokens[i], FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
+            _dspendReverts(FIX_D1, tokens[i], FIX_ALICE, 1, _bytes4(KeycoveV2.Frozen.selector));
+            _dspendReverts(FIX_ALICE, tokens[i], FIX_ALICE, 1, _bytes4(KeycoveV2.Frozen.selector));
             assertEq(vault.dailySpent(tokens[i]), 0);
         }
         assertEq(address(vault).balance, 10 ether);
@@ -1911,7 +1911,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _exec(_case("daily_a_n1", SET_DAILY_KEY, _dailyA(FIX_D1)));
         assertEq(vault.dailyKey(), FIX_D1);
         assertTrue(vault.frozen(), "SetDailyKey does not unfreeze");
-        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _bytes4(KeycoveV2.Frozen.selector));
     }
 
     /// @dev Review focus: a daily key that is a contract re-entering dailySpend from its ETH receive hook or a
@@ -1988,7 +1988,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         ];
         for (uint256 i; i < names.length; ++i) {
             FixtureCase memory c = _case(names[i], SET_DAILY_KEY, params[i]);
-            vm.expectRevert(QVaultV2.BadPolicy.selector);
+            vm.expectRevert(KeycoveV2.BadPolicy.selector);
             _exec(c);
         }
         _assertUntouched();
@@ -2038,7 +2038,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_setDailyKeyToVaultRefused() public {
         FixtureCase memory c =
             _case("daily_bad_self_n0", SET_DAILY_KEY, abi.encode(address(vault), _addrs(ETH), _nums(1 ether)));
-        vm.expectRevert(QVaultV2.BadPolicy.selector);
+        vm.expectRevert(KeycoveV2.BadPolicy.selector);
         _exec(c);
         _assertUntouched();
         assertEq(vault.dailyKey(), address(0));
@@ -2162,11 +2162,11 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         CallbackERC20(FIX_CB_TOKEN).mint(address(vault), 100e18);
         address[4] memory others = [ETH, FIX_NR_TOKEN, FIX_CB_TOKEN, FIX_NOCODE];
         for (uint256 i; i < others.length; ++i) {
-            _aspendReverts(FIX_A1, others[i], FIX_ALICE, 1, _bytes4(QVaultV2.WrongToken.selector));
+            _aspendReverts(FIX_A1, others[i], FIX_ALICE, 1, _bytes4(KeycoveV2.WrongToken.selector));
         }
         // The ETH agent cannot spend TOKEN either.
         _exec(_case("agent_eth_n1", SET_AGENT, _agentEth()));
-        _aspendReverts(FIX_A2, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.WrongToken.selector));
+        _aspendReverts(FIX_A2, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.WrongToken.selector));
         assertEq(vault.agentSpent(FIX_A1), 0);
         assertEq(vault.agentSpent(FIX_A2), 0);
         assertEq(address(vault).balance, 10 ether);
@@ -2179,11 +2179,11 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _setAgentA();
         address[6] memory outsiders = [FIX_CAROL, G1, FIX_A1, FIX_D1, FIX_S1, address(this)];
         for (uint256 i; i < outsiders.length; ++i) {
-            _aspendReverts(FIX_A1, FIX_TOKEN, outsiders[i], 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
+            _aspendReverts(FIX_A1, FIX_TOKEN, outsiders[i], 1, _bytes4(KeycoveV2.RecipientNotAllowed.selector));
         }
-        _aspendReverts(FIX_A1, FIX_TOKEN, address(0), 1, _bytes4(QVaultV2.BadRecipient.selector));
-        _aspendReverts(FIX_A1, FIX_TOKEN, address(vault), 1, _bytes4(QVaultV2.BadRecipient.selector));
-        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 0, _bytes4(QVaultV2.BadPolicy.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, address(0), 1, _bytes4(KeycoveV2.BadRecipient.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, address(vault), 1, _bytes4(KeycoveV2.BadRecipient.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 0, _bytes4(KeycoveV2.BadPolicy.selector));
         assertEq(vault.agentSpent(FIX_A1), 0);
         assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 100e18);
     }
@@ -2195,9 +2195,9 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         vm.warp(EXP - 1);
         _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 1e18);
         vm.warp(EXP);
-        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.AgentExpired.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.AgentExpired.selector));
         vm.warp(uint256(EXP) + 365 days);
-        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.AgentExpired.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.AgentExpired.selector));
         _assertAgents(_addrs(FIX_A1));
         _assertPolicy(FIX_A1, FIX_TOKEN, 50e18, EXP, _addrs(FIX_ALICE, FIX_BOB));
         _exec(_case("revoke_a1_n1", REVOKE_AGENT, abi.encode(FIX_A1)));
@@ -2217,7 +2217,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         );
         _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 1e18);
         vm.warp(T0 + 1);
-        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.AgentExpired.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.AgentExpired.selector));
     }
 
     /// @dev Review focus: after RevokeAgent the agent is gone: NotAgent, removed from agents(), empty policy.
@@ -2234,11 +2234,11 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.agents().length, 0);
         _assertPolicy(FIX_A1, address(0), 0, 0, new address[](0));
         assertEq(vault.agentSpent(FIX_A1), 0, "no policy, nothing to report");
-        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
-        _aspendReverts(FIX_A1, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.NotAgent.selector));
+        _aspendReverts(FIX_A1, ETH, FIX_ALICE, 1, _bytes4(KeycoveV2.NotAgent.selector));
 
         FixtureCase memory again = _case("revoke_a1_n2", REVOKE_AGENT, abi.encode(FIX_A1));
-        vm.expectRevert(QVaultV2.NotAgent.selector);
+        vm.expectRevert(KeycoveV2.NotAgent.selector);
         _exec(again);
         assertEq(vault.nonce(), 2);
         assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 10e18);
@@ -2246,7 +2246,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_revokeNonAgentReverts() public {
         FixtureCase memory c = _case("revoke_a1_n0", REVOKE_AGENT, abi.encode(FIX_A1));
-        vm.expectRevert(QVaultV2.NotAgent.selector);
+        vm.expectRevert(KeycoveV2.NotAgent.selector);
         _exec(c);
         _assertUntouched();
     }
@@ -2255,17 +2255,17 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         // No agents by default: nobody, not even address(0), can spend.
         address[4] memory none = [FIX_A1, address(0), FIX_ALICE, address(this)];
         for (uint256 i; i < none.length; ++i) {
-            _aspendReverts(none[i], ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
-            _aspendReverts(none[i], FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+            _aspendReverts(none[i], ETH, FIX_ALICE, 1, _bytes4(KeycoveV2.NotAgent.selector));
+            _aspendReverts(none[i], FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.NotAgent.selector));
         }
         _setAgentA();
         _setDailyA_n1();
         address[8] memory others = [FIX_A2, FIX_ALICE, G1, FIX_S1, FIX_D1, address(vault), address(this), address(0)];
         for (uint256 i; i < others.length; ++i) {
-            _aspendReverts(others[i], FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+            _aspendReverts(others[i], FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.NotAgent.selector));
         }
         // ...and the agent is not the daily key.
-        _dspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+        _dspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.NotDailyKey.selector));
         assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 100e18);
     }
 
@@ -2342,16 +2342,16 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
             _case("agent_a_carol_n1", SET_AGENT, abi.encode(FIX_A1, FIX_TOKEN, _addrs(FIX_CAROL), uint256(50e18), EXP))
         );
         _assertPolicy(FIX_A1, FIX_TOKEN, 50e18, EXP, _addrs(FIX_CAROL));
-        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
-        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_BOB, 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.RecipientNotAllowed.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_BOB, 1, _bytes4(KeycoveV2.RecipientNotAllowed.selector));
         _aspendReverts(FIX_A1, FIX_TOKEN, FIX_CAROL, 20e18 + 1, _overLimit(20e18));
         _aspend(FIX_A1, FIX_TOKEN, FIX_CAROL, 20e18);
         vm.revertToState(snap);
 
         _exec(_case("agent_a_as_eth_n1", SET_AGENT, abi.encode(FIX_A1, ETH, _addrs(FIX_ALICE), uint256(1 ether), EXP)));
         _assertPolicy(FIX_A1, ETH, 1 ether, EXP, _addrs(FIX_ALICE));
-        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.WrongToken.selector));
-        _aspendReverts(FIX_A1, ETH, FIX_BOB, 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.WrongToken.selector));
+        _aspendReverts(FIX_A1, ETH, FIX_BOB, 1, _bytes4(KeycoveV2.RecipientNotAllowed.selector));
         assertEq(vault.agentSpent(FIX_A1), 0, "ETH counter of A1");
         _aspend(FIX_A1, ETH, FIX_ALICE, 1 ether);
         _aspendReverts(FIX_A1, ETH, FIX_ALICE, 1, _overLimit(0));
@@ -2375,7 +2375,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _assertAgents(list);
 
         FixtureCase memory ninth = _case("agent_slot8_n8", SET_AGENT, _slotPolicy(8));
-        vm.expectRevert(QVaultV2.TooManyAgents.selector);
+        vm.expectRevert(KeycoveV2.TooManyAgents.selector);
         _exec(ninth);
         assertEq(vault.nonce(), 8);
 
@@ -2396,7 +2396,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         }
         after_[3] = _slot(7); // the last one moved into the freed place
         _assertAgents(after_);
-        _aspendReverts(_slot(3), FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+        _aspendReverts(_slot(3), FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.NotAgent.selector));
 
         _exec(_case("agent_slot8_n9", SET_AGENT, _slotPolicy(8)));
         assertEq(vault.agents().length, 8);
@@ -2450,7 +2450,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         ];
         for (uint256 i; i < names.length; ++i) {
             FixtureCase memory c = _case(names[i], SET_AGENT, params[i]);
-            vm.expectRevert(QVaultV2.BadPolicy.selector);
+            vm.expectRevert(KeycoveV2.BadPolicy.selector);
             _exec(c);
         }
         _assertUntouched();
@@ -2470,7 +2470,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _exec(_case("agent_8r_other_n1", SET_AGENT, abi.encode(FIX_A1, FIX_TOKEN, o, uint256(50e18), EXP)));
         _assertPolicy(FIX_A1, FIX_TOKEN, 50e18, EXP, o);
         for (uint256 i; i < 8; ++i) {
-            _aspendReverts(FIX_A1, FIX_TOKEN, r[i], 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
+            _aspendReverts(FIX_A1, FIX_TOKEN, r[i], 1, _bytes4(KeycoveV2.RecipientNotAllowed.selector));
             _aspend(FIX_A1, FIX_TOKEN, o[i], 1e18);
         }
         assertEq(vault.agentSpent(FIX_A1), 16e18);
@@ -2483,9 +2483,9 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _exec(_case("set_sentinel_n1", SET_SENTINEL, abi.encode(FIX_S1)));
         vm.prank(FIX_S1);
         vault.freeze();
-        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
-        _aspendReverts(FIX_ALICE, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
-        _aspendReverts(FIX_A1, ETH, FIX_CAROL, 0, _bytes4(QVaultV2.Frozen.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.Frozen.selector));
+        _aspendReverts(FIX_ALICE, FIX_TOKEN, FIX_ALICE, 1, _bytes4(KeycoveV2.Frozen.selector));
+        _aspendReverts(FIX_A1, ETH, FIX_CAROL, 0, _bytes4(KeycoveV2.Frozen.selector));
         assertEq(vault.agentSpent(FIX_A1), 0);
 
         uint256 snap = vm.snapshotState();
@@ -2496,7 +2496,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
         _exec(_case("agent_eth_n2", SET_AGENT, _agentEth()));
         assertTrue(vault.frozen(), "SetAgent does not unfreeze");
-        _aspendReverts(FIX_A2, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
+        _aspendReverts(FIX_A2, ETH, FIX_ALICE, 1, _bytes4(KeycoveV2.Frozen.selector));
         assertEq(address(vault).balance, 10 ether);
         assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 100e18);
 
@@ -2511,7 +2511,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_agentSpendFailedTransferRecordsNothing() public {
         _exec(_case("agent_eth_n0", SET_AGENT, _agentEth()));
         vm.deal(address(vault), 0.5 ether);
-        _aspendReverts(FIX_A2, ETH, FIX_ALICE, 1 ether, _bytes4(QVaultV2.TransferFailed.selector));
+        _aspendReverts(FIX_A2, ETH, FIX_ALICE, 1 ether, _bytes4(KeycoveV2.TransferFailed.selector));
         assertEq(vault.agentSpent(FIX_A2), 0);
         _aspend(FIX_A2, ETH, FIX_ALICE, 0.5 ether);
         assertEq(vault.agentSpent(FIX_A2), 0.5 ether);
@@ -2562,7 +2562,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertTrue(r.attempted());
         assertFalse(r.reentrySucceeded());
         // The nonce was bumped before the ETH left, so the replayed digest no longer matches.
-        assertEq(r.reentryError(), abi.encodeWithSelector(QVaultV2.InvalidSignature.selector));
+        assertEq(r.reentryError(), abi.encodeWithSelector(KeycoveV2.InvalidSignature.selector));
         assertEq(FIX_REENTER.balance, 1 ether);
         assertEq(address(vault).balance, 9 ether);
         assertEq(vault.nonce(), 1);
@@ -2573,7 +2573,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     /// @dev Each main-key kind as a transaction would run it: the nested call gets exactly the gas a capped
     /// transaction leaves and must succeed, and the estimated transaction gas must be under the cap. Every measured
     /// call is its own isolated transaction (cold state); state is restored between kinds. CancelRecovery is measured
-    /// with a pending proposal. Cap check only: this contract compiles QVaultV2 in the restricted profile, so the
+    /// with a pending proposal. Cap check only: this contract compiles KeycoveV2 in the restricted profile, so the
     /// published gas figures come from test/Gas.t.sol, which measures the canonical artifacts.
     function test_gasPerKindFitsTxCap() public {
         MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
@@ -2630,7 +2630,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         for (uint256 i; i < 9; ++i) {
             FixtureCase memory c = _case(names[i], kinds[i], params[i]);
             uint256 snap = vm.snapshotState();
-            bytes memory cd = abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig));
+            bytes memory cd = abi.encodeCall(KeycoveV2.execute, (c.kind, c.params, pkMain, c.sig));
             (bool ok,, uint256 used) = meter.run(address(vault), cd, _capExecGas(cd));
             assertTrue(ok, string.concat(labels[i], ": must succeed with the gas a capped transaction leaves"));
             assertEq(vault.nonce(), 1, labels[i]);
@@ -2644,10 +2644,10 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_gasFreezeFitsTxCap() public {
         _exec(_case("set_sentinel_n0", SET_SENTINEL, abi.encode(FIX_S1)));
         vm.etch(FIX_S1, address(meter).code);
-        _measure("Freeze", GasMeter(FIX_S1), abi.encodeCall(QVaultV2.freeze, ()));
+        _measure("Freeze", GasMeter(FIX_S1), abi.encodeCall(KeycoveV2.freeze, ()));
         assertTrue(vault.frozen());
         FixtureCase memory u = _case("unfreeze_n1", UNFREEZE, "");
-        _measure("Unfreeze_frozen", meter, abi.encodeCall(QVaultV2.execute, (u.kind, u.params, pkMain, u.sig)));
+        _measure("Unfreeze_frozen", meter, abi.encodeCall(KeycoveV2.execute, (u.kind, u.params, pkMain, u.sig)));
         assertFalse(vault.frozen());
     }
 
@@ -2656,21 +2656,21 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_gasDailyFitsTxCap() public {
         (address[] memory t, uint256[] memory l) = _daily8(false);
         FixtureCase memory c = _case("daily_8_n0", SET_DAILY_KEY, abi.encode(FIX_D1, t, l));
-        _measure("SetDailyKey_8_tokens", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig)));
+        _measure("SetDailyKey_8_tokens", meter, abi.encodeCall(KeycoveV2.execute, (c.kind, c.params, pkMain, c.sig)));
         assertEq(vault.dailyKey(), FIX_D1);
 
         MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
         vm.etch(FIX_D1, address(meter).code);
         GasMeter d1 = GasMeter(FIX_D1);
-        _measure("DailySpend_ETH", d1, abi.encodeCall(QVaultV2.dailySpend, (ETH, FIX_ALICE, 0.5 ether)));
-        _measure("DailySpend_ERC20", d1, abi.encodeCall(QVaultV2.dailySpend, (FIX_TOKEN, FIX_ALICE, 1e18)));
+        _measure("DailySpend_ETH", d1, abi.encodeCall(KeycoveV2.dailySpend, (ETH, FIX_ALICE, 0.5 ether)));
+        _measure("DailySpend_ERC20", d1, abi.encodeCall(KeycoveV2.dailySpend, (FIX_TOKEN, FIX_ALICE, 1e18)));
         assertEq(FIX_ALICE.balance, 0.5 ether);
         assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 1e18);
 
         (address[] memory t2, uint256[] memory l2) = _daily8(true);
         c = _case("daily_8_other_n1", SET_DAILY_KEY, abi.encode(FIX_D2, t2, l2));
         _measure(
-            "SetDailyKey_replace_8_by_8", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig))
+            "SetDailyKey_replace_8_by_8", meter, abi.encodeCall(KeycoveV2.execute, (c.kind, c.params, pkMain, c.sig))
         );
         assertEq(vault.dailyKey(), FIX_D2);
     }
@@ -2682,26 +2682,26 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         uint256 snap = vm.snapshotState();
         address[] memory r = _r8(false);
         FixtureCase memory c = _case("agent_8r_n0", SET_AGENT, abi.encode(FIX_A1, FIX_TOKEN, r, uint256(50e18), EXP));
-        _measure("SetAgent_8_recipients", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig)));
+        _measure("SetAgent_8_recipients", meter, abi.encodeCall(KeycoveV2.execute, (c.kind, c.params, pkMain, c.sig)));
         MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
         vm.etch(FIX_A1, address(meter).code);
         _measure(
             "AgentSpend_ERC20_8th_recipient",
             GasMeter(FIX_A1),
-            abi.encodeCall(QVaultV2.agentSpend, (FIX_TOKEN, r[7], 1e18))
+            abi.encodeCall(KeycoveV2.agentSpend, (FIX_TOKEN, r[7], 1e18))
         );
         assertEq(MockERC20(FIX_TOKEN).balanceOf(r[7]), 1e18);
 
         c = _case("agent_8r_other_n1", SET_AGENT, abi.encode(FIX_A1, FIX_TOKEN, _r8(true), uint256(50e18), EXP));
-        _measure("SetAgent_replace_8_by_8", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig)));
+        _measure("SetAgent_replace_8_by_8", meter, abi.encodeCall(KeycoveV2.execute, (c.kind, c.params, pkMain, c.sig)));
         c = _case("revoke_a1_n2", REVOKE_AGENT, abi.encode(FIX_A1));
-        _measure("RevokeAgent_8_recipients", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig)));
+        _measure("RevokeAgent_8_recipients", meter, abi.encodeCall(KeycoveV2.execute, (c.kind, c.params, pkMain, c.sig)));
         assertEq(vault.agents().length, 0);
         vm.revertToState(snap);
 
         _exec(_case("agent_eth_n0", SET_AGENT, _agentEth()));
         vm.etch(FIX_A2, address(meter).code);
-        _measure("AgentSpend_ETH", GasMeter(FIX_A2), abi.encodeCall(QVaultV2.agentSpend, (ETH, FIX_ALICE, 0.5 ether)));
+        _measure("AgentSpend_ETH", GasMeter(FIX_A2), abi.encodeCall(KeycoveV2.agentSpend, (ETH, FIX_ALICE, 0.5 ether)));
         assertEq(FIX_ALICE.balance, 0.5 ether);
     }
 
@@ -2721,12 +2721,12 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
         // Recovery key proposal (WOTS+ verify, one leaf, pending written).
         bytes memory sig = _recSig(rec0, 0, hNext);
-        _measure("ProposeRecovery", meter, abi.encodeCall(QVaultV2.proposeRecovery, (hNext, sig)));
+        _measure("ProposeRecovery", meter, abi.encodeCall(KeycoveV2.proposeRecovery, (hNext, sig)));
         _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
 
         // Finalize at eta.
         vm.warp(T0 + DELAY);
-        _measure("FinalizeRecovery", meter, abi.encodeCall(QVaultV2.finalizeRecovery, ()));
+        _measure("FinalizeRecovery", meter, abi.encodeCall(KeycoveV2.finalizeRecovery, ()));
         assertEq(vault.mainKeyHash(), hNext);
         vm.revertToState(snap);
 
@@ -2735,11 +2735,11 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         vm.etch(G1, address(meter).code);
         GasMeter g1 = GasMeter(G1);
         _approve(G2, hNext);
-        _measure("ApproveRecovery_second", g1, abi.encodeCall(QVaultV2.approveRecovery, (hNext)));
+        _measure("ApproveRecovery_second", g1, abi.encodeCall(KeycoveV2.approveRecovery, (hNext)));
         _assertPending(hNext, uint64(T0) + DELAY, SOURCE_GUARDIANS);
         vm.revertToState(snap);
         vm.etch(G1, address(meter).code);
-        _measure("ApproveRecovery_first", g1, abi.encodeCall(QVaultV2.approveRecovery, (hNext)));
+        _measure("ApproveRecovery_first", g1, abi.encodeCall(KeycoveV2.approveRecovery, (hNext)));
         _assertNoPending();
     }
 }

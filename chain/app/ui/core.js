@@ -127,7 +127,7 @@ export function saveKitStep(parent, { text, filename, title, lead }) {
       try { await navigator.clipboard.writeText(text); tickL.hidden = false; s.status('info', 'Copied. Paste it into a file before you continue.'); } catch (e) { s.status('bad', errText(e)); }
     });
     tick.addEventListener('change', () => { if (tick.checked) done(); });
-    s.body.append(h('div', { class: 'btns' }, dl, copy), tickL, h('label', { text: 'Sealed kit (QK1)' }), ta);
+    s.body.append(h('div', { class: 'btns' }, dl, copy), tickL, h('label', { text: 'Sealed kit (KC1)' }), ta);
     s.box.classList.add('hot');
     parent.append(s.box);
   });

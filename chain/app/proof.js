@@ -35,33 +35,33 @@ export const PROOF = {
     },
     {
       "label": "execute TransferETH",
-      "exec": "189811",
-      "tx": "251407"
+      "exec": "186151",
+      "tx": "247735"
     },
     {
       "label": "execute TransferERC20",
-      "exec": "177580",
-      "tx": "239484"
+      "exec": "184900",
+      "tx": "246828"
     },
     {
       "label": "execute RotateKey",
-      "exec": "208832",
-      "tx": "271040"
+      "exec": "201512",
+      "tx": "263744"
     },
     {
       "label": "execute Migrate (ETH + 1 token)",
       "exec": "199194",
-      "tx": "261406"
+      "tx": "261442"
     }
   ],
-  "verifierVerifyMedian": "107546",
+  "verifierVerifyMedian": "120596",
   "deployCost": {
-    "QVault": {
+    "Keycove": {
       "cost": "1109783",
       "size": "4917"
     },
-    "QVaultFactory": {
-      "cost": "1336425",
+    "KeycoveFactory": {
+      "cost": "1336389",
       "size": "6134"
     },
     "WotsMerkleVerifier": {
@@ -72,8 +72,8 @@ export const PROOF = {
   "gasV2": [
     {
       "label": "ML-DSA register (once per main key)",
-      "exec": "13866420",
-      "tx": "13918936"
+      "exec": "13857898",
+      "tx": "13910354"
     },
     {
       "label": "Factory V2 create (new vault)",
@@ -82,43 +82,43 @@ export const PROOF = {
     },
     {
       "label": "execute TransferETH",
-      "exec": "3742196",
-      "tx": "3848544"
+      "exec": "3740334",
+      "tx": "3846490"
     },
     {
       "label": "execute TransferERC20",
-      "exec": "3738774",
-      "tx": "3845178"
+      "exec": "3739610",
+      "tx": "3845978"
     },
     {
       "label": "execute RotateMain",
-      "exec": "3744958",
-      "tx": "3851346"
+      "exec": "3744359",
+      "tx": "3850819"
     },
     {
       "label": "execute Migrate (ETH + 2 tokens)",
-      "exec": "3811341",
-      "tx": "3917929"
+      "exec": "3812899",
+      "tx": "3919583"
     },
     {
       "label": "execute SetRecovery",
-      "exec": "3787647",
-      "tx": "3894535"
+      "exec": "3787322",
+      "tx": "3894198"
     },
     {
       "label": "execute SetGuardians",
-      "exec": "3744026",
-      "tx": "3850346"
+      "exec": "3745008",
+      "tx": "3851460"
     },
     {
       "label": "execute CancelRecovery (one pending)",
-      "exec": "3740039",
-      "tx": "3846071"
+      "exec": "3739684",
+      "tx": "3845632"
     },
     {
       "label": "proposeRecovery (recovery key)",
-      "exec": "207078",
-      "tx": "268438"
+      "exec": "205248",
+      "tx": "266500"
     },
     {
       "label": "approveRecovery (first guardian)",

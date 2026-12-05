@@ -16,8 +16,8 @@
 7. Commit only `deployments/*.json`.
 
 One run deploys four contracts, in this order (stage-1 contracts first, so their addresses do not depend on stage 2):
-`WotsMerkleVerifier`, `QVaultFactory`, `MlDsa65Verifier` (its constructor also deploys the ML-DSA key factory,
-about 7.3M gas, one transaction, well under the 16,777,216 per-transaction cap) and `QVaultFactoryV2` (about 1.9M gas).
+`WotsMerkleVerifier`, `KeycoveFactory`, `MlDsa65Verifier` (its constructor also deploys the ML-DSA key factory,
+about 7.3M gas, one transaction, well under the 16,777,216 per-transaction cap) and `KeycoveFactoryV2` (about 1.9M gas).
 Use `--slow` if the RPC rate-limits. The deployment JSON keeps the stage-1 fields (`verifier`, `factory`, code hashes)
 and adds `mlDsaVerifier`, `factoryV2` and their code hashes.
 

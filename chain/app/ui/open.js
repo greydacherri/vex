@@ -1,5 +1,5 @@
-// Open vault: paste/upload a QK1 kit + password, validate, derive, compare with the vault on-chain.
-import { openKit, KitFormatError, KitPasswordError } from '../lib/kit.js';
+// Open vault: paste/upload a KC1 kit + password, validate, derive, compare with the vault on-chain.
+import { openKit, KitFormatError, KitPasswordError, OLD_KIT_MESSAGE } from '../lib/kit.js';
 import { validateKit, kitRole, hexToBytes, bytesToHex } from '../lib/signer.js';
 import { readVaultV2 } from '../lib/vault-v2.js';
 import { shortHash, sourceLabel } from '../lib/v2view.js';
@@ -15,7 +15,7 @@ export function renderOpen(root, ctx) {
   if (!c.factory) root.append(h('div', { class: 'note warn', text: `Not deployed yet on ${c.name}. Pick another network.` }));
 
   const s = stepBox('KIT', 'Key kit and password');
-  const ta = h('textarea', { placeholder: 'QK1.600000.…', spellcheck: 'false', autocomplete: 'off' });
+  const ta = h('textarea', { placeholder: 'KC1.600000.…', spellcheck: 'false', autocomplete: 'off' });
   const file = h('input', { type: 'file', accept: '.txt,text/plain' });
   const pw = h('input', { type: 'password', autocomplete: 'current-password' });
   const go = h('button', { class: 'pill', type: 'submit', text: 'Open vault' });
@@ -54,7 +54,7 @@ async function open(text, password, s, bar, root) {
     kit = await openKit(text, password);
   } catch (e) {
     if (e instanceof KitPasswordError) throw new Error('Wrong password, or the kit was altered.');
-    if (e instanceof KitFormatError) throw new Error('This is not a valid QK1 key kit (truncated or altered?).');
+    if (e instanceof KitFormatError) throw new Error(e.message === OLD_KIT_MESSAGE ? e.message : 'This is not a valid KC1 key kit (truncated or altered?).');
     throw e;
   }
   // The vault's version is read on-chain; the kit must be the matching kind (validateKit names both on a mismatch).

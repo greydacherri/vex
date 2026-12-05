@@ -1,4 +1,4 @@
-// End-to-end flow for QVaultV2 against a local anvil (chain 31337) with the contracts from deployments/31337.json.
+// End-to-end flow for KeycoveV2 against a local anvil (chain 31337) with the contracts from deployments/31337.json.
 // Drives the app's own libraries (mldsa, wots, abi, kit, signer, vault, vault-v2, rpc) as the UI does; no browser.
 //
 //   anvil &                                   # fresh chain, default accounts

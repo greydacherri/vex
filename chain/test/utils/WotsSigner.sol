@@ -9,7 +9,7 @@ contract WotsSigner {
     uint256 internal constant LEAVES = 1024;
 
     function derivePubSeed(bytes32 seed) public pure returns (bytes32) {
-        return keccak256(abi.encodePacked("QVAULT-PUBSEED", seed));
+        return keccak256(abi.encodePacked("KEYCOVE-PUBSEED", seed));
     }
 
     function digits(bytes32 digest) public pure returns (uint8[67] memory d) {

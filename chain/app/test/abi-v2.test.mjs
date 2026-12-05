@@ -6,7 +6,7 @@ import {
   encodeApproveRecovery, encodeFinalizeRecovery, encodeRegister, encodeCreateV2,
 } from '../lib/abi.js';
 
-// Exported by forge: test_exportDigestVectorV2 in chain/test/QVaultFactoryV2.t.sol (canonical QVaultV2 artifact).
+// Exported by forge: test_exportDigestVectorV2 in chain/test/KeycoveFactoryV2.t.sol (canonical KeycoveV2 artifact).
 const V = JSON.parse(readFileSync(new URL('../../test/vectors/digest-v2.json', import.meta.url), 'utf8'));
 const hex = (u) => '0x' + Buffer.from(u).toString('hex');
 const unhex = (h) => new Uint8Array(Buffer.from(h.slice(2), 'hex'));

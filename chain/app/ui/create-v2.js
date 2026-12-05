@@ -4,7 +4,7 @@
 //   -> register the main key (skipped if already registered) -> factoryV2.create at the verified address
 //   -> optional: set guardians (a main-key action).
 // newV2Vault/deployV2 are shared with Migrate (V2 and stage-1 -> V2) and with Open (finish an interrupted create).
-import { openKit, KitFormatError, KitPasswordError } from '../lib/kit.js';
+import { openKit, KitFormatError, KitPasswordError, OLD_KIT_MESSAGE } from '../lib/kit.js';
 import { freshMainKit, freshRecoveryKit, newSeed, validateKit, hexToBytes, bytesToHex } from '../lib/signer.js';
 import { keygen, keyHash } from '../lib/mldsa.js';
 import { encodeCreateV2 } from '../lib/abi.js';
@@ -75,7 +75,7 @@ export async function newV2Vault(parent, { what = 'vault' } = {}) {
 export async function deployV2(parent, { vault, main, recKey }) {
   await registerStep(parent, main.pk, main.hash);
   const url = rpcUrl();
-  const s = stepBox('CREATE', 'Create the vault', `One transaction from your wallet to the QVAULT V2 factory on ${chain().name}. Address ${vault}.`);
+  const s = stepBox('CREATE', 'Create the vault', `One transaction from your wallet to the Keycove V2 factory on ${chain().name}. Address ${vault}.`);
   const go = h('button', { class: 'pill', type: 'button', text: 'Create vault' });
   s.body.append(h('div', { class: 'btns' }, go));
   s.box.classList.add('hot');
@@ -139,7 +139,7 @@ async function optionalGuardians(root, ctx) {
 export async function finishCreateV2(root, mainKit, main) {
   const s = stepBox('FINISH', 'This V2 vault was never created',
     `No contract at ${cs(mainKit.vault)} on ${chain().name}. To create it, load the recovery kit saved with this main kit.`);
-  const ta = h('textarea', { placeholder: 'QK1.600000.…', spellcheck: 'false', autocomplete: 'off' });
+  const ta = h('textarea', { placeholder: 'KC1.600000.…', spellcheck: 'false', autocomplete: 'off' });
   const file = h('input', { type: 'file', accept: '.txt,text/plain' });
   const pw = h('input', { type: 'password', autocomplete: 'current-password' });
   const go = h('button', { class: 'pill', type: 'button', text: 'Check recovery kit' });
@@ -158,7 +158,7 @@ export async function finishCreateV2(root, mainKit, main) {
       let rk;
       try { rk = await openKit(ta.value, pw.value); } catch (e) {
         if (e instanceof KitPasswordError) throw new Error('Wrong password, or the kit was altered.');
-        if (e instanceof KitFormatError) throw new Error('This is not a valid QK1 key kit.');
+        if (e instanceof KitFormatError) throw new Error(e.message === OLD_KIT_MESSAGE ? e.message : 'This is not a valid KC1 key kit.');
         throw e;
       }
       validateKit(rk, { chainId: state.chainId, version: 2, role: 'recovery' });
