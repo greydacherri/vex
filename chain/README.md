@@ -4,7 +4,7 @@ Experimental · not audited · testnet only.
 
 A vault for EVM testnets whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA. It holds ETH and ERC-20 tokens and releases them only against such a signature (w=16, height 10, keccak256 throughout, 1024 one-time leaves). There is no admin, owner, proxy or upgrade function, and a vault's verifier is fixed when it is created. Keys are generated in the browser. No server, no analytics; the seed and kit password stay in the browser. Experimental, not audited, and not a claim of quantum safety.
 
-Stage 2 adds a second vault, **V2**, whose main key is **ML-DSA-65** (FIPS 204), with a hash-based recovery key and two-of-three guardians as ways back in (see "V2 in plain words" below). Stage 1 is unchanged.
+Stage 2 adds a second vault, **V2**, whose main key is **ML-DSA-65** (FIPS 204), with a hash-based recovery key and two-of-three guardians as ways back in (see "V2 in plain words" below). Stage 3 adds three optional limited roles to V2 (a daily key, agent keys and a sentinel; see "Stage 3 roles in plain words" below). Stage 1 is unchanged.
 
 Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532).
 
@@ -40,6 +40,7 @@ anvil &
 DEPLOYER_KEY=<anvil account 0 key> forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 node chain/app/e2e/flow.mjs      # stage 1
 node chain/app/e2e/flow-v2.mjs   # stage 2 (V2)
+node chain/app/e2e/flow-v3.mjs   # stage 3 (roles)
 node chain/scripts/check-deployment.mjs http://127.0.0.1:8545   # on-chain code equals the built artifacts
 ```
 
@@ -69,6 +70,17 @@ Experimental · not audited · testnet only.
 - **Never re-install an old main key.** Finalizing a recovery changes the main key but not the vault nonce. If a vault ever went back to an older main key, any action that key signed for the current nonce and never sent would become valid again.
 - **The vendored ML-DSA verifier is unaudited third-party code** (see Vendored code below). So is this project.
 - There is no admin, owner, proxy or upgrade function; the verifiers are fixed when a vault is created.
+- Stage 3 roles (daily key, agents, sentinel) are ordinary wallets with capped power; see "Stage 3 roles in plain words" below.
+
+## Stage 3 roles in plain words
+
+Experimental · not audited · testnet only. These roles exist only in `VexV2` (made by `VexFactoryV2`). The daily key, the agent keys and the sentinel are **ordinary wallets (normal ECDSA addresses), not post-quantum**. Their power is capped by limits the main key sets, and the main key can revoke or replace each of them. Limits are counted per token and per UTC day; there is no price oracle, so a limit is an amount of that token (ETH or a listed ERC-20), never a dollar value.
+
+- **Daily key (optional, off by default).** An ordinary wallet that may spend, by itself, up to a per-token limit each UTC day. If it is stolen, the thief can spend up to that limit every day until the main key revokes it. Switching to a new daily-key address starts a fresh daily count for the new address.
+- **Agent keys (up to 8).** Each is an ordinary wallet limited to one token, up to 8 allowed recipients, a per-UTC-day limit and an expiry time. If one is stolen, the thief can spend up to its limit per day, only to those recipients, until it expires or the main key revokes it. Limits are per token: setting an agent to another token gives it that token's own limit and count, and that change is signed by the main key.
+- **Sentinel.** An ordinary wallet that can only freeze. Freezing stops every outgoing transfer: main-key transfers, Migrate, the daily key and the agents. It does not stop recovery or guardian proposals, approvals or finalizing a recovery, nor settings changes by the main key. Only the main key unfreezes (after a finished recovery the new main key can sign Unfreeze). If a sentinel is stolen, the thief can freeze the vault but can never move funds. The main key can replace or disable the sentinel even while frozen.
+- **The app is stricter than the contract** in a few places: it asks for an agent expiry at least 5 minutes ahead, it refuses to spend near an agent's expiry, and it refuses tokens whose decimals it cannot read.
+- Residual risk: a stolen daily key or agent key can still spend up to its limit before you notice and revoke it, so keep limits small. A stolen sentinel can freeze the vault, which the main key can clear.
 
 ## Proof
 
