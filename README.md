@@ -37,10 +37,10 @@ Built from commit `9a34469`. Anvil deploys from the default dev account are dete
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
 | Factory `create` (new vault) | 1,055,344 | 1,077,432 |
-| `execute` TransferETH | 278,677 | 340,201 |
-| `execute` TransferERC20 | 269,319 | 331,211 |
-| `execute` RotateKey | 296,988 | 359,196 |
-| `execute` Migrate (ETH + 1 token) | 282,229 | 344,465 |
+| `execute` TransferETH | 272,116 | 333,604 |
+| `execute` TransferERC20 | 269,343 | 331,259 |
+| `execute` RotateKey | 292,650 | 354,870 |
+| `execute` Migrate (ETH + 1 token) | 297,358 | 359,498 |
 | Verifier `verify` alone (median, `chain/gas/verifier.txt`) | 107,546 | n/a |
 
 Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/gas/actions/*.txt`), so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). **Execution gas** is a `gasleft()` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an `execute` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
