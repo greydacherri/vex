@@ -24,7 +24,7 @@ export const PROOF = {
       "factoryV2CodeHash": "0xfeeb19f18b19a3f37942a05b844ab61f7df26c2c9593e54d0573eb4ae2217677",
       "mlDsaVerifier": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
       "mlDsaVerifierCodeHash": "0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7",
-      "commit": "95d1853"
+      "commit": "3937bd1"
     }
   ],
   "gas": [

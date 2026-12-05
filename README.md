@@ -32,7 +32,7 @@ Not deployed yet. Addresses and code hashes will appear here from `chain/deploym
 | QVaultFactoryV2 | `0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9` | `0xfeeb19f18b19a3f37942a05b844ab61f7df26c2c9593e54d0573eb4ae2217677` |
 | MlDsa65Verifier | `0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0` | `0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7` |
 
-Built from commit `95d1853`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
+Built from commit `3937bd1`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
 
 #### Gas
 
