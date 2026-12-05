@@ -2,12 +2,358 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'">
-<meta http-equiv="refresh" content="0; url=chain/app/">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vex</title>
+<meta name="description" content="Vex is an experimental vault contract on EVM testnets that you control with post-quantum signatures. Not audited. Testnet only. No token.">
+<title>Vex · an on-chain vault with post-quantum keys (testnet)</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%23151412%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%275%27 fill=%27%23d9442a%27/%3E%3C/svg%3E">
+<link rel="preload" href="site/fonts/newsreader-roman.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="site/fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/landing.css">
+<script type="module" src="site/landing.js"></script>
 </head>
 <body>
-<p>Vex has moved to <a href="chain/app/">chain/app/</a>.</p>
+<a class="skip" href="#main">Skip to content</a>
+<canvas id="threads" class="threads" aria-hidden="true"></canvas>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="wordmark" href="#top" aria-label="Vex, back to top">Vex</a>
+    <nav class="links" aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#keys">Keys</a>
+      <a href="#roles">Roles</a>
+      <a href="#proof">Proof</a>
+      <a href="chain/app/#scan">Scan</a>
+      <a href="chain/app/#docs">Docs</a>
+    </nav>
+    <div class="nav-r">
+      <span class="tag" title="Experimental, not audited. Use throwaway testnet funds only.">Testnet only</span>
+      <a class="btn btn-sm" href="chain/app/">Open the app</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero wrap" id="top" aria-labelledby="hero-title">
+  <div class="hero-copy">
+    <p class="eyebrow" data-scramble>On-chain vault · post-quantum keys</p>
+    <h1 id="hero-title" class="display">
+      <span class="line" data-scramble>Sign with lattices,</span>
+      <em class="line" data-scramble>not curves.</em>
+    </h1>
+    <p class="lead">Vex is a vault contract on EVM testnets that you control with post-quantum signatures. Its keys are made and used in your browser and saved on your device as encrypted kit files. There is no server, no analytics and no token.</p>
+    <div class="actions">
+      <a class="btn" href="chain/app/">Open the app</a>
+      <a class="link" href="#how">How it works</a>
+    </div>
+    <div class="warnbox" role="note">
+      <span class="warnbox-k">Experimental · not audited · testnet only</span>
+      <span class="warnbox-v">Use throwaway testnet funds. Do not deposit anything you want to keep.</span>
+    </div>
+  </div>
+  <figure class="hero-fig">
+    <canvas id="lattice" class="lattice" tabindex="0" role="img"
+      aria-label="A three-dimensional lattice of points that you can turn by dragging or with the arrow keys. One short red arrow from the origin marks a short lattice vector, standing in for a secret key."></canvas>
+    <figcaption class="caption">ML-DSA's security rests on lattice problems: the public key hides a short secret vector in a lattice of many hundreds of dimensions, and finding it is believed to be hard even for a quantum computer. This one has three. Drag to turn it.</figcaption>
+  </figure>
+</section>
+
+<section class="demo wrap rule-top" id="how" aria-labelledby="how-title">
+  <div class="demo-copy">
+    <p class="eyebrow" data-scramble>How it works · live demo</p>
+    <h2 id="how-title" class="display">
+      <span class="line" data-scramble>What the chain</span>
+      <em class="line" data-scramble>actually sees.</em>
+    </h2>
+    <p class="body">Type an action. Your browser hashes it and signs the hash with a throwaway ML-DSA-65 key, the same algorithm a V2 vault's main key uses. The vault never sees your key, only the signature, and checks it on-chain before it moves anything.</p>
+    <label class="field-l" for="demo-input">Your action</label>
+    <input id="demo-input" class="field" type="text" maxlength="120" autocomplete="off" spellcheck="false" value="Send 0.4 ETH to my savings address">
+    <p class="meta" id="demo-meta" aria-live="polite">Preparing a throwaway key…</p>
+    <p class="aside">A demo only: nothing is sent anywhere, and the key is forgotten when you leave. The real vault hashes a typed action together with the vault's address, network and nonce.</p>
+  </div>
+  <div class="demo-panel">
+    <ol class="pipe" aria-label="Signing steps">
+      <li class="pipe-step"><span class="pipe-box">Aa</span><span class="pipe-l">You write</span></li>
+      <li class="pipe-step"><span class="pipe-box">#</span><span class="pipe-l">Hashed</span></li>
+      <li class="pipe-step"><span class="pipe-box pipe-box-ink">ML-DSA</span><span class="pipe-l">Signed here</span></li>
+      <li class="pipe-step pipe-step-red"><span class="pipe-box pipe-box-ring" aria-hidden="true"></span><span class="pipe-l">Vault verifies</span></li>
+    </ol>
+    <dl class="out">
+      <div class="out-row"><dt>Keccak-256 digest · 32 bytes</dt><dd class="hex" id="demo-digest">…</dd></div>
+      <div class="out-row"><dt id="demo-sig-k">ML-DSA-65 signature</dt><dd class="hex hex-sig" id="demo-sig">…</dd></div>
+      <div class="out-row"><dt>Check</dt><dd id="demo-verify">…</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="trace wrap rule-top" id="trace" aria-labelledby="trace-title">
+  <div class="trace-copy">
+    <p class="eyebrow" data-scramble>Public-key exposure</p>
+    <h2 id="trace-title" class="display">
+      <span class="line" data-scramble>Every signature</span>
+      <em class="line" data-scramble>leaves a trace.</em>
+    </h2>
+    <p class="body">An ordinary wallet's address is a hash of its public key. The first time it signs a transaction, the public key itself becomes readable on-chain. Today that is harmless. A large quantum computer running Shor's algorithm could turn an exposed elliptic-curve public key back into its private key.</p>
+    <p class="body">The scanner in the app checks whether an address has already shown its key: an EVM address that has sent a transaction, or a Bitcoin address that has spent or is taproot.</p>
+    <div class="actions">
+      <a class="btn" href="chain/app/#scan">Scan an address</a>
+    </div>
+    <p class="aside">The scanner runs in the app. To read an address&#39;s history it sends that address to public RPC endpoints, and to mempool.space for Bitcoin. It changes nothing.</p>
+  </div>
+  <div class="ledger" role="img" aria-label="Two addresses compared. One has never sent a transaction, so only a hash of its key is public. The other has sent one, so its public key can be read from the signature.">
+    <div class="ledger-col">
+      <p class="ledger-h">Never sent</p>
+      <p class="ledger-addr">0x3f9a…c41e</p>
+      <p class="ledger-sub">nonce 0</p>
+      <p class="ledger-k">Public key</p>
+      <div class="ledger-key ledger-key-hidden" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <p class="ledger-state">Hidden behind a hash</p>
+    </div>
+    <div class="ledger-col">
+      <p class="ledger-h">Sent once</p>
+      <p class="ledger-addr">0x8b20…77d3</p>
+      <p class="ledger-sub">nonce 1</p>
+      <p class="ledger-k">Public key</p>
+      <p class="ledger-key ledger-key-shown" id="exposed-key" aria-hidden="true"></p>
+      <p class="ledger-state ledger-state-red">Readable on-chain</p>
+    </div>
+  </div>
+</section>
+
+<section class="rows wrap" id="keys" aria-labelledby="keys-title">
+  <div class="rows-head">
+    <p class="eyebrow" data-scramble>One vault, six keys</p>
+    <h2 id="keys-title" class="display display-m">
+      <span class="line" data-scramble>Three keys can change who holds it.</span>
+      <em class="line" data-scramble>Three roles never can.</em>
+    </h2>
+  </div>
+  <ol class="rowlist">
+    <li class="row">
+      <span class="row-n">01</span>
+      <div class="row-t">
+        <h3>Main key <span class="row-tag">ML-DSA-65</span></h3>
+        <p>Signs every transfer and every settings change. ML-DSA-65 is the NIST standard FIPS 204, designed to resist quantum attacks. Designed to, not guaranteed to.</p>
+      </div>
+      <svg class="row-art" viewBox="0 0 120 80" aria-hidden="true">
+        <g class="art-ink">
+          <path d="M14 18 L44 12 L74 6 L104 0 M18 40 L48 34 L78 28 L108 22 M22 62 L52 56 L82 50 L112 44 M14 18 L18 40 L22 62 M44 12 L48 34 L52 56 M74 6 L78 28 L82 50 M104 0 L108 22 L112 44" transform="translate(-2 14)"/>
+        </g>
+        <g class="art-dots">
+          <circle cx="12" cy="32" r="2"/><circle cx="42" cy="26" r="2"/><circle cx="72" cy="20" r="2"/><circle cx="102" cy="14" r="2"/>
+          <circle cx="16" cy="54" r="2"/><circle cx="76" cy="42" r="2"/><circle cx="106" cy="36" r="2"/>
+          <circle cx="20" cy="76" r="2"/><circle cx="50" cy="70" r="2"/><circle cx="80" cy="64" r="2"/><circle cx="110" cy="58" r="2"/>
+        </g>
+        <circle class="art-red-fill" cx="46" cy="48" r="3.4"/>
+        <circle class="art-red-line" cx="46" cy="48" r="7.5"/>
+      </svg>
+      <a class="row-open" href="chain/app/#create" aria-label="Open the app to create a vault">Open</a>
+    </li>
+    <li class="row">
+      <span class="row-n">02</span>
+      <div class="row-t">
+        <h3>Recovery key <span class="row-tag">hash-based · offline</span></h3>
+        <p>A hash-based one-time-signature key (WOTS+ in a Merkle tree, 1,024 leaves) that you keep offline. It can propose a new main key, which takes effect after 48 hours unless the main key cancels.</p>
+      </div>
+      <svg class="row-art" viewBox="0 0 120 80" aria-hidden="true">
+        <g class="art-ink">
+          <path d="M60 10 L32 34 M60 10 L88 34 M32 34 L18 58 M32 34 L46 58 M88 34 L74 58 M88 34 L102 58"/>
+        </g>
+        <g class="art-dots">
+          <circle cx="60" cy="10" r="3"/><circle cx="32" cy="34" r="2.4"/><circle cx="88" cy="34" r="2.4"/>
+          <circle cx="18" cy="58" r="2"/><circle cx="46" cy="58" r="2"/><circle cx="102" cy="58" r="2"/>
+        </g>
+        <circle class="art-open" cx="18" cy="58" r="4.5"/>
+        <circle class="art-red-fill" cx="74" cy="58" r="3.2"/>
+        <path class="art-red-line" d="M74 58 L88 34 L60 10"/>
+      </svg>
+      <a class="row-open" href="chain/app/#recovery" aria-label="Open the recovery screen in the app">Open</a>
+    </li>
+    <li class="row">
+      <span class="row-n">03</span>
+      <div class="row-t">
+        <h3>Guardians <span class="row-tag">2 of 3</span></h3>
+        <p>Three ordinary wallets you trust, such as family or teammates. Two of them can approve a new main key. The same 48-hour wait applies, and the main key can cancel.</p>
+      </div>
+      <svg class="row-art" viewBox="0 0 120 80" aria-hidden="true">
+        <g class="art-ink">
+          <circle cx="24" cy="40" r="12"/><circle cx="60" cy="40" r="12"/><circle cx="96" cy="40" r="12"/>
+          <path d="M36 40 L48 40 M72 40 L84 40" stroke-dasharray="2 3"/>
+        </g>
+        <path class="art-red-line" d="M18 40 L22.5 45 L31 35 M54 40 L58.5 45 L67 35"/>
+        <circle class="art-dot-ink" cx="96" cy="40" r="2.4"/>
+      </svg>
+      <a class="row-open" href="chain/app/#guardian" aria-label="Open the guardian screen in the app">Open</a>
+    </li>
+    <li class="row row-divider" id="roles">
+      <p class="row-divider-t">Limited roles. Ordinary wallets, not post-quantum, with power capped by the main key, which can revoke them at any time.</p>
+    </li>
+    <li class="row">
+      <span class="row-n">04</span>
+      <div class="row-t">
+        <h3>Daily key <span class="row-tag">optional</span></h3>
+        <p>An everyday wallet that may spend up to a limit you set, per token and per UTC day. If it is stolen, the thief gets at most that limit each day until you revoke it.</p>
+      </div>
+      <svg class="row-art" viewBox="0 0 120 80" aria-hidden="true">
+        <g class="art-ink">
+          <rect x="14" y="30" width="92" height="20"/>
+          <path d="M14 58 L14 64 M37 58 L37 62 M60 58 L60 62 M83 58 L83 62 M106 58 L106 64"/>
+        </g>
+        <rect class="art-red-fill" x="17" y="33" width="54" height="14"/>
+        <path class="art-red-line" d="M82 22 L82 58"/>
+        <circle class="art-red-fill" cx="82" cy="20" r="2.6"/>
+      </svg>
+      <a class="row-open" href="chain/app/#spend" aria-label="Open the spend screen in the app">Open</a>
+    </li>
+    <li class="row">
+      <span class="row-n">05</span>
+      <div class="row-t">
+        <h3>Agents <span class="row-tag">up to 8</span></h3>
+        <p>Keys for bots and scripts. Each is tied to one token, up to 8 recipients, a daily limit and an expiry time. Outside those bounds it can do nothing.</p>
+      </div>
+      <svg class="row-art" viewBox="0 0 120 80" aria-hidden="true">
+        <g class="art-ink">
+          <path d="M34 40 L92 14 M34 40 L98 32 M34 40 L98 50 M34 40 L92 68" stroke-dasharray="2 3"/>
+          <rect x="22" y="28" width="24" height="24"/>
+        </g>
+        <g class="art-dots"><circle cx="92" cy="14" r="3"/><circle cx="98" cy="32" r="3"/><circle cx="98" cy="50" r="3"/><circle cx="92" cy="68" r="3"/></g>
+        <circle class="art-red-fill" cx="34" cy="40" r="3.4"/>
+      </svg>
+      <a class="row-open" href="chain/app/#spend" aria-label="Open the spend screen for agents in the app">Open</a>
+    </li>
+    <li class="row">
+      <span class="row-n">06</span>
+      <div class="row-t">
+        <h3>Sentinel <span class="row-tag">freeze only</span></h3>
+        <p>A wallet that can only freeze. Freezing stops every outgoing transfer but not recovery, and only the main key can unfreeze. A stolen sentinel can never move funds.</p>
+      </div>
+      <svg class="row-art" viewBox="0 0 120 80" aria-hidden="true">
+        <g class="art-ink">
+          <path d="M8 40 L40 40 M80 40 L112 40" stroke-dasharray="2 3"/>
+          <circle cx="60" cy="40" r="20"/>
+        </g>
+        <path class="art-red-line art-thick" d="M54 31 L54 49 M66 31 L66 49"/>
+        <circle class="art-red-fill" cx="112" cy="40" r="2.4"/>
+      </svg>
+      <a class="row-open" href="chain/app/#sentinel" aria-label="Open the sentinel screen in the app">Open</a>
+    </li>
+  </ol>
+</section>
+
+<section class="facts wrap" id="proof" aria-labelledby="proof-title">
+  <h2 id="proof-title" class="sr-only">Proof in numbers</h2>
+  <dl class="facts-row" id="facts">
+    <div class="fact"><dt class="fact-n" data-fact="sig">-</dt><dd>bytes in each ML-DSA-65 signature the vault checks</dd></div>
+    <div class="fact"><dt class="fact-n" data-fact="gas">-</dt><dd>approx. gas for a V2 ETH transfer, measured on a local EVM</dd></div>
+    <div class="fact"><dt class="fact-n" data-fact="delay">-</dt><dd>wait before a recovery or guardian key change takes effect</dd></div>
+    <div class="fact"><dt class="fact-n fact-n-sm">FIPS 204 · WOTS+</dt><dd>main-key and recovery-key signature schemes</dd></div>
+  </dl>
+  <div class="networks">
+    <p class="networks-k">Networks</p>
+    <ul class="networks-l" id="networks"></ul>
+    <a class="link link-sm" href="chain/app/#docs">Gas tables and code hashes</a>
+  </div>
+</section>
+
+<section class="compare wrap" aria-labelledby="compare-title">
+  <p class="eyebrow" data-scramble>The difference</p>
+  <h2 id="compare-title" class="display display-m">
+    <span class="line" data-scramble>Not a better wallet,</span>
+    <em class="line" data-scramble>a different kind of key.</em>
+  </h2>
+  <div class="table-wrap" tabindex="0" role="region" aria-label="Comparison: Vex V2, a typical wallet and a typical multisig">
+    <table class="table">
+      <thead>
+        <tr><th scope="col"><span class="sr-only">Feature</span></th><th scope="col">Typical wallet (EOA)</th><th scope="col">Typical multisig</th><th scope="col" class="col-vex">Vex V2</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Signature scheme</th><td data-label="Typical wallet">ECDSA</td><td data-label="Typical multisig">ECDSA, several signers</td><td class="col-vex" data-label="Vex V2">ML-DSA-65 main key, hash-based recovery key</td></tr>
+        <tr><th scope="row">Resists quantum attacks on signatures</th><td data-label="Typical wallet">No</td><td data-label="Typical multisig">No</td><td class="col-vex" data-label="Vex V2">Designed for it, not a guarantee</td></tr>
+        <tr><th scope="row">Way back in after losing the key</th><td data-label="Typical wallet">Seed phrase backup</td><td data-label="Typical multisig">The other signers</td><td class="col-vex" data-label="Vex V2">Recovery key or 2 of 3 guardians, after 48 h</td></tr>
+        <tr><th scope="row">Per-day spending limits</th><td data-label="Typical wallet">No</td><td data-label="Typical multisig">Not by default</td><td class="col-vex" data-label="Vex V2">Daily key and agents, per token</td></tr>
+        <tr><th scope="row">Freeze outgoing transfers</th><td data-label="Typical wallet">No</td><td data-label="Typical multisig">Not by default</td><td class="col-vex" data-label="Vex V2">Sentinel freezes, main key unfreezes</td></tr>
+        <tr><th scope="row">Gas per transfer</th><td data-label="Typical wallet">Low</td><td data-label="Typical multisig">Moderate</td><td class="col-vex" id="cmp-gas" data-label="Vex V2">High</td></tr>
+        <tr><th scope="row">Audited</th><td data-label="Typical wallet">Varies by wallet</td><td data-label="Typical multisig">Major ones, yes</td><td class="col-vex" data-label="Vex V2">Not yet</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="uses wrap" aria-labelledby="uses-title">
+  <p class="eyebrow" data-scramble>Made for</p>
+  <h2 id="uses-title" class="display display-m">
+    <span class="line" data-scramble>Money that should</span>
+    <em class="line" data-scramble>outlive its keys.</em>
+  </h2>
+  <ul class="cards">
+    <li class="card">
+      <p class="card-k">A</p>
+      <h3>Long-term holdings</h3>
+      <p>Funds you rarely touch, behind a post-quantum main key, with an offline recovery key in a drawer for the day a kit file goes missing.</p>
+    </li>
+    <li class="card">
+      <p class="card-k">B</p>
+      <h3>Families and small teams</h3>
+      <p>Three people you trust as guardians. Any two of them can move the vault to a new main key, and the 48-hour wait gives the owner time to cancel.</p>
+    </li>
+    <li class="card">
+      <p class="card-k">C</p>
+      <h3>Bots and agents</h3>
+      <p>Give a script its own key with one token, a short list of recipients, a daily budget and an expiry. If the key leaks, the thief can spend that budget per day, only to those recipients, until you revoke it or it expires.</p>
+    </li>
+  </ul>
+  <p class="aside">All of this runs on testnets only, with test funds, while the code is unaudited.</p>
+</section>
+
+<section class="cta wrap" aria-labelledby="cta-title">
+  <div class="cta-band">
+    <h2 id="cta-title" class="cta-t">Try it on testnet.</h2>
+    <div class="cta-a">
+      <a class="btn btn-red" href="chain/app/">Open the app</a>
+      <a class="link link-light" href="chain/app/#docs">Read the docs</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot wrap rule-top">
+  <div class="foot-brand">
+    <p class="wordmark wordmark-foot">Vex</p>
+    <p class="foot-label">Experimental · not audited · testnet only</p>
+    <p class="foot-warn">Vex has no token and no presale. Anything sold under this name is a scam.</p>
+    <p class="foot-note">This page loads only its own files. No analytics, no cookies.</p>
+  </div>
+  <div class="foot-col">
+    <p class="foot-h">Use it</p>
+    <ul>
+      <li><a href="chain/app/">Open the app</a></li>
+      <li><a href="chain/app/#create">Create a vault</a></li>
+      <li><a href="chain/app/#scan">Scan an address</a></li>
+    </ul>
+  </div>
+  <div class="foot-col">
+    <p class="foot-h">Read it</p>
+    <ul>
+      <li><a href="chain/app/#docs">Docs</a></li>
+      <li><a href="README.md">README</a></li>
+      <li><a href="chain/README.md">Contracts and tests</a></li>
+    </ul>
+  </div>
+  <div class="foot-col">
+    <p class="foot-h">Inside</p>
+    <ul class="foot-mono">
+      <li>ML-DSA-65 · FIPS 204</li>
+      <li>WOTS+ · Merkle, 1,024 leaves</li>
+      <li>Keccak-256</li>
+      <li>Fonts under SIL OFL 1.1: <a href="site/fonts/OFL-Newsreader.txt">Newsreader</a>, <a href="site/fonts/OFL-SchibstedGrotesk.txt">Schibsted Grotesk</a>, <a href="site/fonts/OFL-JetBrainsMono.txt">JetBrains Mono</a></li>
+    </ul>
+  </div>
+</footer>
 </body>
 </html>
