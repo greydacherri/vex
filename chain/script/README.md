@@ -10,7 +10,8 @@
 5. Deploy (writes `deployments/<chainId>.json`):
    - `forge script script/Deploy.s.sol --rpc-url $RPC_46630 --broadcast`
    - `forge script script/Deploy.s.sol --rpc-url $RPC_84532 --broadcast`
-6. Commit only `deployments/*.json`.
+6. Check what is on chain against what this repo builds: `forge build`, then `node chain/scripts/check-deployment.mjs <rpc>` (from the repo root, with the same RPC URL as the deploy). It compares the runtime code of every deployed contract with the canonical build artifacts, checks the code hashes in `deployments/<chainId>.json`, and exits 1 on any mismatch. Do not commit if it fails.
+7. Commit only `deployments/*.json`.
 
 One run deploys four contracts, in this order (stage-1 contracts first, so their addresses do not depend on stage 2):
 `WotsMerkleVerifier`, `QVaultFactory`, `MlDsa65Verifier` (its constructor also deploys the ML-DSA key factory,

@@ -248,40 +248,19 @@ contract MlDsa65VerifierTest is Test, TxGas {
         assertLt(_txGas(used, cd), TX_GAS_CAP);
     }
 
-    /// @dev Writes gas/mldsa.txt (`name value` lines): register on a fresh key, register again (no-op), verify of a
-    /// valid signature under a registered key. Each meter call is its own isolated transaction, so state is cold.
-    function test_gasFile() public {
+    /// @dev register (fresh key and again) and verify each fit the cap as a transaction. Published figures come from
+    /// test/Gas.t.sol. Each meter call is its own isolated transaction, so state is cold.
+    function test_gasFitsCap() public {
         (bytes memory pk, bytes32 d, bytes memory sig) = (dPk[BASE], dDigest[BASE], dSig[BASE]);
         bytes memory regCd = abi.encodeCall(MlDsa65Verifier.register, (pk));
         bytes memory verCd = abi.encodeCall(MlDsa65Verifier.verify, (pk, d, sig));
         (bool ok,, uint256 regExec) = _meter(regCd, TX_GAS_CAP);
         assertTrue(ok);
-        (bool ok2,, uint256 regAgainExec) = _meter(regCd, TX_GAS_CAP);
+        (bool ok2,,) = _meter(regCd, TX_GAS_CAP);
         assertTrue(ok2);
         (bool ok3, bytes memory ret, uint256 verExec) = _meter(verCd, TX_GAS_CAP);
         assertTrue(ok3 && abi.decode(ret, (bool)));
         assertLt(_txGas(regExec, regCd), TX_GAS_CAP, "register tx over the cap");
         assertLt(_txGas(verExec, verCd), TX_GAS_CAP, "verify tx over the cap");
-        string memory out = string.concat(
-            "register_exec ",
-            vm.toString(regExec),
-            "\n",
-            "register_tx ",
-            vm.toString(_txGas(regExec, regCd)),
-            "\n",
-            "register_again_exec ",
-            vm.toString(regAgainExec),
-            "\n",
-            "register_again_tx ",
-            vm.toString(_txGas(regAgainExec, regCd)),
-            "\n",
-            "verify_exec ",
-            vm.toString(verExec),
-            "\n",
-            "verify_tx ",
-            vm.toString(_txGas(verExec, verCd)),
-            "\n"
-        );
-        vm.writeFile("./gas/mldsa.txt", out);
     }
 }

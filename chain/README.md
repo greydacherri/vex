@@ -4,16 +4,18 @@ Experimental · not audited · testnet only.
 
 A vault for EVM testnets whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA. It holds ETH and ERC-20 tokens and releases them only against such a signature (w=16, height 10, keccak256 throughout, 1024 one-time leaves). There is no admin, owner, proxy or upgrade function, and a vault's verifier is fixed when it is created. Keys are generated in the browser. No server, no analytics; the seed and kit password stay in the browser. Experimental, not audited, and not a claim of quantum safety.
 
+Stage 2 adds a second vault, **V2**, whose main key is **ML-DSA-65** (FIPS 204), with a hash-based recovery key and two-of-three guardians as ways back in (see "V2 in plain words" below). Stage 1 is unchanged.
+
 Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532).
 
 ## Layout
 
 - `src/`: `QVault`, `QVaultFactory`, the `IPQVerifier` interface and `WotsMerkleVerifier`; for stage 2, `MlDsa65Verifier` (ML-DSA-65 with a key registry, `IMlDsa65Verifier`) over the vendored ML-DSA library in `src/vendor/mldsa/` (MIT, upstream and commit in its `VERSION`; built with via_ir, optimizer_runs 200).
-- `test/`: Foundry tests (unit, fuzz, invariant, cross-implementation vectors) and `Gas.t.sol`, which writes `gas/actions/*.txt` (one cold-state test per action).
+- `test/`: Foundry tests (unit, fuzz, invariant, cross-implementation vectors) and `Gas.t.sol`, which writes `gas/actions/*.txt` (one cold-state test per action; stage 1 as `execute_*`/`factory_create`, stage 2 as `v2_*`, measured on the canonical default-profile `QVaultV2` and `QVaultFactoryV2` artifacts).
 - `app/`: the static web app (no build step, no server, no analytics). Tests in `app/test/`, end-to-end flow in `app/e2e/flow.mjs`.
 - `script/`: `Deploy.s.sol` and the owner's deploy steps in `script/README.md`.
 - `deployments/<chainId>.json`: addresses and code hashes written by the deploy script.
-- `gas/`: committed gas output (`actions/*.txt`, `vault.txt`, `verifier.txt`, `mldsa.txt`); `vault.txt` and `verifier.txt` are regenerated with `sh scripts/gas-reports.sh` (stdout only, no colour, checked for leaked paths).
+- `gas/`: committed gas output (`actions/*.txt`, `vault.txt`, `verifier.txt`); `vault.txt` and `verifier.txt` are regenerated with `sh scripts/gas-reports.sh` (stdout only, no colour, checked for leaked paths).
 - `scripts/`: `make-vectors.mjs` (test vectors), `make-mldsa-vectors.mjs` (ML-DSA-65 vectors: NIST ACVP subset and empty-context digest vectors) and `render-proof.mjs` (see Proof below; it also renders `app/lib/create2-params.js`, the pinned `QVault` creation code, from `test/vectors/create2.json`).
 
 ## Run the tests
@@ -31,12 +33,14 @@ App libraries:
 node --test chain/app/test/
 ```
 
-End-to-end flow against a local anvil (uses the app's own libraries, no browser):
+End-to-end flows against a local anvil (use the app's own libraries, no browser):
 
 ```
 anvil &
 DEPLOYER_KEY=<anvil account 0 key> forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
-node chain/app/e2e/flow.mjs
+node chain/app/e2e/flow.mjs      # stage 1
+node chain/app/e2e/flow-v2.mjs   # stage 2 (V2)
+node chain/scripts/check-deployment.mjs http://127.0.0.1:8545   # on-chain code equals the built artifacts
 ```
 
 Pass the key through the environment only; never write it to a file.
@@ -48,6 +52,20 @@ node chain/app/serve.mjs
 ```
 
 Then open the printed local address. The page sets a strict content security policy: scripts are local files only, and requests may go only to the configured testnet RPCs (Robinhood Chain Testnet, Base Sepolia, local anvil), the read-only mainnet RPCs and mempool.space used by the Scan tab, which only reads whether an address has exposed its public key.
+
+## V2 in plain words
+
+Experimental · not audited · testnet only.
+
+- **Main key: ML-DSA-65** (FIPS 204, the NIST post-quantum signature standard). It is designed to resist quantum attacks, which is not a guarantee. A signature is 3,309 bytes and a public key 1,952 bytes, so V2 actions cost far more gas than stage 1 (see Gas below). Before a vault can use a main key, the key is registered once in the on-chain ML-DSA verifier; that costs about 13.9M gas, once per key.
+- **Recovery key: hash-based** (the same WOTS+ Merkle signature as stage 1, 1,024 one-time leaves). Keep it **offline**. Each proposal uses **one leaf**, and a leaf is never reused. Every signature makes a newer recovery kit file: **keep only the newest recovery kit file** (older copies still hold leaves that are already used, and a stale copy can mislead you into signing with a leaf that is gone).
+- **Guardians are ordinary wallets** (normal ECDSA addresses). They are not post-quantum. Two of the three must approve a recovery.
+- **Every key change by recovery or guardians waits 48 hours**, and the main key can **cancel** it during that time.
+- **What cancels a pending recovery:** replacing the recovery key, replacing the guardians, or rotating the main key. **Migrate does not** cancel it (the app blocks Migrate while a recovery is pending).
+- **A signed action that never landed stays valid** until another action uses that nonce. Anyone who has the signature can still submit it.
+- **If the main key is lost,** the vault is only as safe as the weaker of the recovery key and the guardian pair: whoever controls either one can start a recovery, and after 48 hours without a cancel, take over.
+- **The vendored ML-DSA verifier is unaudited third-party code** (see Vendored code below). So is this project.
+- There is no admin, owner, proxy or upgrade function; the verifiers are fixed when a vault is created.
 
 ## Proof
 
@@ -79,16 +97,36 @@ Built from commit `95d1853`. Anvil deploys from the default dev account are dete
 
 #### Gas
 
+**Stage 1 (hash-based key only)**
+
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
-| Factory `create` (new vault) | 1,055,344 | 1,077,432 |
-| `execute` TransferETH | 272,116 | 333,604 |
-| `execute` TransferERC20 | 269,343 | 331,259 |
-| `execute` RotateKey | 292,650 | 354,870 |
-| `execute` Migrate (ETH + 1 token) | 297,358 | 359,498 |
+| Factory `create` (new vault) | 647,468 | 669,556 |
+| `execute` TransferETH | 189,811 | 251,407 |
+| `execute` TransferERC20 | 177,580 | 239,484 |
+| `execute` RotateKey | 208,832 | 271,040 |
+| `execute` Migrate (ETH + 1 token) | 199,194 | 261,406 |
 | Verifier `verify` alone (median, `gas/verifier.txt`) | 107,546 | n/a |
 
-Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*.txt`), so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). **Execution gas** is a `gasleft()` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an `execute` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
+**Stage 2 (V2: ML-DSA-65 main key)**
+
+| Action | Execution gas | Approx. full transaction gas |
+|---|---|---|
+| ML-DSA `register` (once per main key) | 13,866,420 | 13,918,936 |
+| Factory V2 `create` (new vault) | 2,010,774 | 2,033,818 |
+| `execute` TransferETH | 3,739,991 | 3,846,339 |
+| `execute` TransferERC20 | 3,736,552 | 3,842,956 |
+| `execute` RotateMain | 3,744,841 | 3,851,229 |
+| `execute` Migrate (ETH + 2 tokens) | 3,809,064 | 3,915,652 |
+| `execute` SetRecovery | 3,787,530 | 3,894,418 |
+| `execute` SetGuardians | 3,743,909 | 3,850,229 |
+| `execute` CancelRecovery (one pending) | 3,739,883 | 3,845,915 |
+| `proposeRecovery` (recovery key) | 207,078 | 268,438 |
+| `approveRecovery` (first guardian) | 46,357 | 67,933 |
+| `approveRecovery` (second guardian, starts the wait) | 73,328 | 94,904 |
+| `finalizeRecovery` (after 48 h) | 52,388 | 73,452 |
+
+Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*.txt`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of `QVaultV2` and `QVaultFactoryV2` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 `execute` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
 
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|
@@ -97,6 +135,10 @@ Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*
 | WotsMerkleVerifier | 320,345 | 1,266 |
 
 Real testnet costs can differ (for example L2 data fees).
+
+#### Vendored code
+
+The ML-DSA-65 verifier library in `src/vendor/mldsa/` is **unaudited third-party code**: [https://github.com/skalenetwork/mldsa-solidity](https://github.com/skalenetwork/mldsa-solidity) at commit `088fee22dcacfc788fbf79bcc1b62daf4f26a5cf` (tag v1.0.0), licence MIT. This project wraps it in `MlDsa65Verifier` and has not audited it. The app signs with @noble/post-quantum 0.7.1 (MIT), @noble/curves 2.4.0 (MIT), @noble/hashes 2.4.0 (MIT), vendored under `app/vendor/`.
 <!-- proof:end -->
 
 ## Security notes

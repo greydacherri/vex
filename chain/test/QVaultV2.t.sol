@@ -1186,7 +1186,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     /// @dev Each main-key kind as a transaction would run it: the nested call gets exactly the gas a capped
     /// transaction leaves and must succeed, and the estimated transaction gas must be under the cap. Every measured
     /// call is its own isolated transaction (cold state); state is restored between kinds. CancelRecovery is measured
-    /// with a pending proposal. Writes gas/vault-v2.txt.
+    /// with a pending proposal. Cap check only: this contract compiles QVaultV2 in the restricted profile, so the
+    /// published gas figures come from test/Gas.t.sol, which measures the canonical artifacts.
     function test_gasPerKindFitsTxCap() public {
         MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
         NoReturnERC20(FIX_NR_TOKEN).mint(address(vault), 100e18);
@@ -1224,7 +1225,6 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         ];
         uint8[7] memory kinds =
             [TRANSFER_ETH, TRANSFER_ERC20, ROTATE_MAIN, MIGRATE, SET_RECOVERY, SET_GUARDIANS, CANCEL_RECOVERY];
-        string memory out;
         for (uint256 i; i < 7; ++i) {
             FixtureCase memory c = _case(names[i], kinds[i], params[i]);
             uint256 snap = vm.snapshotState();
@@ -1232,42 +1232,32 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
             (bool ok,, uint256 used) = meter.run(address(vault), cd, _capExecGas(cd));
             assertTrue(ok, string.concat(labels[i], ": must succeed with the gas a capped transaction leaves"));
             assertEq(vault.nonce(), 1, labels[i]);
-            uint256 txGas = _txGas(used, cd);
-            assertLt(txGas, TX_GAS_CAP, labels[i]);
-            out = string.concat(
-                out, labels[i], "_exec ", vm.toString(used), "\n", labels[i], "_tx ", vm.toString(txGas), "\n"
-            );
+            assertLt(_txGas(used, cd), TX_GAS_CAP, labels[i]);
             vm.revertToState(snap);
         }
-        vm.writeFile("./gas/vault-v2.txt", out);
     }
 
-    /// @dev One recovery call measured as a capped transaction would run it; returns the "name_exec/name_tx" lines.
-    function _measure(string memory label, GasMeter m, bytes memory cd) internal returns (string memory) {
+    /// @dev One recovery call run as a capped transaction would run it; asserts it succeeds and fits the cap.
+    function _measure(string memory label, GasMeter m, bytes memory cd) internal {
         (bool ok,, uint256 used) = m.run(address(vault), cd, _capExecGas(cd));
         assertTrue(ok, string.concat(label, ": must succeed with the gas a capped transaction leaves"));
-        uint256 txGas = _txGas(used, cd);
-        assertLt(txGas, TX_GAS_CAP, label);
-        return string.concat(label, "_exec ", vm.toString(used), "\n", label, "_tx ", vm.toString(txGas), "\n");
+        assertLt(_txGas(used, cd), TX_GAS_CAP, label);
     }
 
-    /// @dev propose / approve / finalize under the EIP-7825 cap (cancel is CancelRecovery_pending in vault-v2.txt).
-    /// Writes gas/vault-v2-recovery.txt. GasMeter makes the call itself, so for approvals its code is placed at
+    /// @dev propose / approve / finalize under the EIP-7825 cap (cancel is covered by test_gasPerKindFitsTxCap).
+    /// GasMeter makes the call itself, so for approvals its code is placed at
     /// guardian G1's address (G1 has no code) and the call reaches the vault from G1.
     function test_gasRecoveryFitsTxCap() public {
-        string memory out;
         uint256 snap = vm.snapshotState();
 
         // Recovery key proposal (WOTS+ verify, one leaf, pending written).
         bytes memory sig = _recSig(rec0, 0, hNext);
-        out = string.concat(
-            out, _measure("ProposeRecovery", meter, abi.encodeCall(QVaultV2.proposeRecovery, (hNext, sig)))
-        );
+        _measure("ProposeRecovery", meter, abi.encodeCall(QVaultV2.proposeRecovery, (hNext, sig)));
         _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
 
         // Finalize at eta.
         vm.warp(T0 + DELAY);
-        out = string.concat(out, _measure("FinalizeRecovery", meter, abi.encodeCall(QVaultV2.finalizeRecovery, ())));
+        _measure("FinalizeRecovery", meter, abi.encodeCall(QVaultV2.finalizeRecovery, ()));
         assertEq(vault.mainKeyHash(), hNext);
         vm.revertToState(snap);
 
@@ -1276,16 +1266,11 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         vm.etch(G1, address(meter).code);
         GasMeter g1 = GasMeter(G1);
         _approve(G2, hNext);
-        out = string.concat(
-            out, _measure("ApproveRecovery_second", g1, abi.encodeCall(QVaultV2.approveRecovery, (hNext)))
-        );
+        _measure("ApproveRecovery_second", g1, abi.encodeCall(QVaultV2.approveRecovery, (hNext)));
         _assertPending(hNext, uint64(T0) + DELAY, SOURCE_GUARDIANS);
         vm.revertToState(snap);
         vm.etch(G1, address(meter).code);
-        out = string.concat(
-            out, _measure("ApproveRecovery_first", g1, abi.encodeCall(QVaultV2.approveRecovery, (hNext)))
-        );
+        _measure("ApproveRecovery_first", g1, abi.encodeCall(QVaultV2.approveRecovery, (hNext)));
         _assertNoPending();
-        vm.writeFile("./gas/vault-v2-recovery.txt", out);
     }
 }

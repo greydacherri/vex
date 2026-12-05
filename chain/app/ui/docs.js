@@ -23,13 +23,29 @@ export function renderDocs(root) {
     dep.body.append(h('div', { class: 'confirm' }, h('dl', {},
       ...row('Factory', n.factory), ...row('Factory code hash', n.factoryCodeHash),
       ...row('Verifier', n.verifier), ...row('Verifier code hash', n.verifierCodeHash),
+      ...(n.factoryV2 ? [...row('Factory V2', n.factoryV2), ...row('Factory V2 code hash', n.factoryV2CodeHash), ...row('ML-DSA-65 verifier', n.mlDsaVerifier), ...row('ML-DSA-65 verifier code hash', n.mlDsaVerifierCodeHash)] : []),
       ...row('Built from commit', n.commit))));
   }
-  const gas = stepBox('GAS', 'Gas per action', 'Each action is measured in its own cold-state test (test/Gas.t.sol) on a local EVM; setup state is committed first. Execution gas is a gasleft() delta and excludes the 21,000 base cost and calldata. Approx. full transaction gas adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte). Real testnet costs can differ (for example L2 data fees).');
+  const gas = stepBox('GAS', 'Gas per action', 'Each action is measured in its own cold-state test (test/Gas.t.sol) on a local EVM; setup state is committed first. Execution gas is the gas of a nested call and excludes the 21,000 base cost and calldata. Approx. full transaction gas is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor (calldata gas: 4 per zero byte, 16 per non-zero byte). Stage 2 is measured on the canonical default-profile contracts. Real testnet costs can differ (for example L2 data fees).');
+  gas.body.append(h('h3', { text: 'Stage 1' }));
   const dl = h('dl', {}, ...PROOF.gas.flatMap((g) => row(g.label, `${fmt(g.exec)} execution, ${fmt(g.tx)} approx. full transaction`)), ...row('Verifier verify alone (median)', fmt(PROOF.verifierVerifyMedian)));
   gas.body.append(h('div', { class: 'confirm' }, dl));
+  const dl2 = h('dl', {}, ...PROOF.gasV2.flatMap((g) => row(g.label, `${fmt(g.exec)} execution, ${fmt(g.tx)} approx. full transaction`)));
+  gas.body.append(h('h3', { text: 'Stage 2 (V2, ML-DSA-65 main key)' }), h('div', { class: 'confirm' }, dl2),
+    h('p', { class: 'lead', text: 'Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key. Every transaction fits the per-transaction cap of 16,777,216 gas.' }));
   const dc = h('dl', {}, ...Object.entries(PROOF.deployCost).flatMap(([k, v]) => row(`${k} deployment`, `${fmt(v.cost)} gas, ${fmt(v.size)} bytes`)));
   gas.body.append(h('h3', { text: 'Deployment cost and size' }), h('div', { class: 'confirm' }, dc));
+  const v = PROOF.vendored.verifier;
+  const v2 = stepBox('V2', 'V2 in plain words',
+    'Main key: ML-DSA-65 (FIPS 204), designed to resist quantum attacks, not a guarantee. '
+    + 'Recovery key: hash-based; keep it offline; each proposal uses one leaf; keep only the newest recovery kit file. '
+    + 'Guardians are ordinary (non-post-quantum) wallets; two of three must approve. '
+    + 'Every key change by recovery or guardians waits 48 hours, and the main key can cancel it. '
+    + 'Replacing the recovery key, replacing the guardians or rotating the main key cancels a pending recovery; Migrate does not (the app blocks it while one is pending). '
+    + 'A signed action that never landed stays valid until another action uses that nonce. '
+    + 'If the main key is lost, the vault is only as safe as the weaker of the recovery key and the guardian pair. '
+    + 'Registering a main key costs about 13.9M gas, once per key.');
+  v2.body.append(h('p', { class: 'lead', text: `The ML-DSA verifier library is unaudited third-party code: ${v.upstream} at commit ${v.commit} (tag ${v.tag}), licence ${v.licence}. The app signs with ${PROOF.vendored.app.map((x) => `${x.name} ${x.version} (${x.licence})`).join(', ')}.` }));
   const sec = stepBox('SAFETY', 'Before you use it',
     'Each leaf signs once; never sign from two copies of one key kit. Every signature saves a newer kit file: always open the kit file with the highest leaf number and keep older ones only as backups. '
     + 'The app never signs at or below the highest leaf the vault has used, but a newest revealed leaf whose transaction never landed, with nothing landed after it, cannot be seen on-chain: only the newest kit knows it. '
@@ -37,5 +53,5 @@ export function renderDocs(root) {
     + 'A signed action that never landed stays executable by anyone until the vault nonce moves; to cancel it, perform any other action. '
     + 'When rotating or migrating, keep every new kit until the vault shows its key. '
     + 'Keep the key kit and its password backed up in more than one place: there is no recovery. Rotate before the leaves run out. Use throwaway testnet funds only.');
-  root.append(dep.box, gas.box, sec.box);
+  root.append(dep.box, gas.box, v2.box, sec.box);
 }

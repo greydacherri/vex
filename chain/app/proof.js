@@ -30,28 +30,28 @@ export const PROOF = {
   "gas": [
     {
       "label": "Factory create (new vault)",
-      "exec": "1055344",
-      "tx": "1077432"
+      "exec": "647468",
+      "tx": "669556"
     },
     {
       "label": "execute TransferETH",
-      "exec": "272116",
-      "tx": "333604"
+      "exec": "189811",
+      "tx": "251407"
     },
     {
       "label": "execute TransferERC20",
-      "exec": "269343",
-      "tx": "331259"
+      "exec": "177580",
+      "tx": "239484"
     },
     {
       "label": "execute RotateKey",
-      "exec": "292650",
-      "tx": "354870"
+      "exec": "208832",
+      "tx": "271040"
     },
     {
       "label": "execute Migrate (ETH + 1 token)",
-      "exec": "297358",
-      "tx": "359498"
+      "exec": "199194",
+      "tx": "261406"
     }
   ],
   "verifierVerifyMedian": "107546",
@@ -68,5 +68,97 @@ export const PROOF = {
       "cost": "320345",
       "size": "1266"
     }
+  },
+  "gasV2": [
+    {
+      "label": "ML-DSA register (once per main key)",
+      "exec": "13866420",
+      "tx": "13918936"
+    },
+    {
+      "label": "Factory V2 create (new vault)",
+      "exec": "2010774",
+      "tx": "2033818"
+    },
+    {
+      "label": "execute TransferETH",
+      "exec": "3739991",
+      "tx": "3846339"
+    },
+    {
+      "label": "execute TransferERC20",
+      "exec": "3736552",
+      "tx": "3842956"
+    },
+    {
+      "label": "execute RotateMain",
+      "exec": "3744841",
+      "tx": "3851229"
+    },
+    {
+      "label": "execute Migrate (ETH + 2 tokens)",
+      "exec": "3809064",
+      "tx": "3915652"
+    },
+    {
+      "label": "execute SetRecovery",
+      "exec": "3787530",
+      "tx": "3894418"
+    },
+    {
+      "label": "execute SetGuardians",
+      "exec": "3743909",
+      "tx": "3850229"
+    },
+    {
+      "label": "execute CancelRecovery (one pending)",
+      "exec": "3739883",
+      "tx": "3845915"
+    },
+    {
+      "label": "proposeRecovery (recovery key)",
+      "exec": "207078",
+      "tx": "268438"
+    },
+    {
+      "label": "approveRecovery (first guardian)",
+      "exec": "46357",
+      "tx": "67933"
+    },
+    {
+      "label": "approveRecovery (second guardian, starts the wait)",
+      "exec": "73328",
+      "tx": "94904"
+    },
+    {
+      "label": "finalizeRecovery (after 48 h)",
+      "exec": "52388",
+      "tx": "73452"
+    }
+  ],
+  "vendored": {
+    "verifier": {
+      "upstream": "https://github.com/skalenetwork/mldsa-solidity",
+      "commit": "088fee22dcacfc788fbf79bcc1b62daf4f26a5cf",
+      "tag": "v1.0.0",
+      "licence": "MIT"
+    },
+    "app": [
+      {
+        "name": "@noble/post-quantum",
+        "version": "0.7.1",
+        "licence": "MIT"
+      },
+      {
+        "name": "@noble/curves",
+        "version": "2.4.0",
+        "licence": "MIT"
+      },
+      {
+        "name": "@noble/hashes",
+        "version": "2.4.0",
+        "licence": "MIT"
+      }
+    ]
   }
 };

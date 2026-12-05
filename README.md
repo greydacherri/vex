@@ -1,6 +1,6 @@
 # QVAULT Chain (testnet)
 
-A separate project in `chain/`: a vault contract for EVM testnets whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA, with a static web app. It does not change the offline page above. There is no token, no presale and nothing to buy. Experimental · not audited · testnet only.
+A separate project in `chain/`: a vault contract for EVM testnets whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA, with a static web app. Stage 2 adds a V2 vault whose main key is ML-DSA-65 (FIPS 204), designed to resist quantum attacks (not a guarantee), with a hash-based recovery key and guardians that are ordinary wallets; any key change by recovery or guardians waits 48 hours and the main key can cancel it. The ML-DSA verifier it uses is vendored third-party code and is unaudited. It does not change the offline page above. There is no token, no presale and nothing to buy. Experimental · not audited · testnet only.
 
 Details, layout and how to run everything are in [chain/README.md](chain/README.md). Quick start:
 
@@ -36,16 +36,36 @@ Built from commit `95d1853`. Anvil deploys from the default dev account are dete
 
 #### Gas
 
+**Stage 1 (hash-based key only)**
+
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
-| Factory `create` (new vault) | 1,055,344 | 1,077,432 |
-| `execute` TransferETH | 272,116 | 333,604 |
-| `execute` TransferERC20 | 269,343 | 331,259 |
-| `execute` RotateKey | 292,650 | 354,870 |
-| `execute` Migrate (ETH + 1 token) | 297,358 | 359,498 |
+| Factory `create` (new vault) | 647,468 | 669,556 |
+| `execute` TransferETH | 189,811 | 251,407 |
+| `execute` TransferERC20 | 177,580 | 239,484 |
+| `execute` RotateKey | 208,832 | 271,040 |
+| `execute` Migrate (ETH + 1 token) | 199,194 | 261,406 |
 | Verifier `verify` alone (median, `chain/gas/verifier.txt`) | 107,546 | n/a |
 
-Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/gas/actions/*.txt`), so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). **Execution gas** is a `gasleft()` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an `execute` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
+**Stage 2 (V2: ML-DSA-65 main key)**
+
+| Action | Execution gas | Approx. full transaction gas |
+|---|---|---|
+| ML-DSA `register` (once per main key) | 13,866,420 | 13,918,936 |
+| Factory V2 `create` (new vault) | 2,010,774 | 2,033,818 |
+| `execute` TransferETH | 3,739,991 | 3,846,339 |
+| `execute` TransferERC20 | 3,736,552 | 3,842,956 |
+| `execute` RotateMain | 3,744,841 | 3,851,229 |
+| `execute` Migrate (ETH + 2 tokens) | 3,809,064 | 3,915,652 |
+| `execute` SetRecovery | 3,787,530 | 3,894,418 |
+| `execute` SetGuardians | 3,743,909 | 3,850,229 |
+| `execute` CancelRecovery (one pending) | 3,739,883 | 3,845,915 |
+| `proposeRecovery` (recovery key) | 207,078 | 268,438 |
+| `approveRecovery` (first guardian) | 46,357 | 67,933 |
+| `approveRecovery` (second guardian, starts the wait) | 73,328 | 94,904 |
+| `finalizeRecovery` (after 48 h) | 52,388 | 73,452 |
+
+Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/gas/actions/*.txt`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of `QVaultV2` and `QVaultFactoryV2` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 `execute` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
 
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|
@@ -54,4 +74,8 @@ Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/g
 | WotsMerkleVerifier | 320,345 | 1,266 |
 
 Real testnet costs can differ (for example L2 data fees).
+
+#### Vendored code
+
+The ML-DSA-65 verifier library in `chain/src/vendor/mldsa/` is **unaudited third-party code**: [https://github.com/skalenetwork/mldsa-solidity](https://github.com/skalenetwork/mldsa-solidity) at commit `088fee22dcacfc788fbf79bcc1b62daf4f26a5cf` (tag v1.0.0), licence MIT. This project wraps it in `MlDsa65Verifier` and has not audited it. The app signs with @noble/post-quantum 0.7.1 (MIT), @noble/curves 2.4.0 (MIT), @noble/hashes 2.4.0 (MIT), vendored under `chain/app/vendor/`.
 <!-- proof:end -->
