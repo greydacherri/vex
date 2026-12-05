@@ -53,7 +53,7 @@ async function open(text, password, s, bar, root) {
     if (e instanceof KitFormatError) throw new Error('This is not a valid QK1 key kit (truncated or altered?).');
     throw e;
   }
-  validateKit(kit, chainId);
+  validateKit(kit, { chainId, version: 1 }); // the stage-1 screen: V2 main and recovery kits are refused here
 
   s.status('info', 'Deriving the key…');
   bar.el.hidden = false;

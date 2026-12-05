@@ -191,6 +191,73 @@ contract QVaultFactoryV2Test is Test, MlDsaFixtures, TxGas {
         vm.writeJson(out, "./test/vectors/create2-v2.json");
     }
 
+    /// @notice Writes the V2 ABI/digest vector consumed by chain/app/test/abi-v2.test.mjs: params, digests and calldata
+    /// for kinds 0-6, the recovery digest, and propose/approve/finalize/register/create calldata. The vault is created by
+    /// the canonical (default-profile) factory artifact, so the digests are those of the shipped QVaultV2 code. nonce and
+    /// recoveryNonce are set to non-zero values (storage slots 1 and 5, checked through the getters) so their encoding
+    /// is exercised. Signatures are fixed byte patterns: this vector checks encoding, not validity.
+    function test_exportDigestVectorV2() public {
+        address[3] memory g = _guardians();
+        QVaultV2 vault = QVaultV2(payable(factory.create(hMain, PS, RT, g)));
+        vm.store(address(vault), bytes32(uint256(1)), bytes32(uint256(7)));
+        vm.store(address(vault), bytes32(uint256(5)), bytes32(uint256(3)));
+        assertEq(vault.nonce(), 7);
+        assertEq(vault.recoveryNonce(), 3);
+
+        bytes memory sig = new bytes(3309);
+        for (uint256 i; i < sig.length; ++i) sig[i] = bytes1(uint8(i * 7 + 1));
+        bytes32[67] memory chains;
+        for (uint256 i; i < 67; ++i) chains[i] = bytes32(i + 1);
+        bytes32[10] memory path;
+        for (uint256 j; j < 10; ++j) path[j] = bytes32(100 + j);
+        bytes memory wotsSig = abi.encode(uint32(1023), chains, path);
+        assertEq(wotsSig.length, 2496);
+
+        address[] memory tokens = new address[](2);
+        tokens[0] = address(0x1111111111111111111111111111111111111111);
+        tokens[1] = address(0x2222222222222222222222222222222222222222);
+
+        bytes[7] memory params = [
+            abi.encode(FIX_ALICE, uint256(1 ether)),
+            abi.encode(address(0x3333333333333333333333333333333333333333), FIX_ALICE, uint256(12345)),
+            abi.encode(hNext),
+            abi.encode(address(0x4444444444444444444444444444444444444444), tokens),
+            abi.encode(keccak256("v2 vector pubSeed"), keccak256("v2 vector root")),
+            abi.encode(_g(FIX_G1, FIX_G2, FIX_G4)),
+            bytes("")
+        ];
+
+        string memory root = "digestVectorV2";
+        for (uint8 k; k < 7; ++k) {
+            string memory e = string.concat("k", vm.toString(k));
+            vm.serializeBytes(e, "params", params[k]);
+            vm.serializeBytes32(e, "digest", vault.digest(k, params[k]));
+            string memory entry =
+                vm.serializeBytes(e, "calldata", abi.encodeCall(QVaultV2.execute, (k, params[k], pkMain, sig)));
+            vm.serializeString(root, string.concat("kind", vm.toString(k)), entry);
+        }
+        vm.serializeUint(root, "chainId", block.chainid);
+        vm.serializeAddress(root, "vault", address(vault));
+        vm.serializeUint(root, "nonce", vault.nonce());
+        vm.serializeUint(root, "recoveryNonce", vault.recoveryNonce());
+        vm.serializeBytes(root, "pk", pkMain);
+        vm.serializeBytes32(root, "mainKeyHash", hMain);
+        vm.serializeBytes(root, "sig", sig);
+        vm.serializeBytes(root, "wotsSig", wotsSig);
+        vm.serializeBytes32(root, "newMainKeyHash", hNext);
+        vm.serializeBytes32(root, "recoveryDigest", vault.recoveryDigest(hNext));
+        vm.serializeBytes(root, "proposeCalldata", abi.encodeCall(QVaultV2.proposeRecovery, (hNext, wotsSig)));
+        vm.serializeBytes(root, "approveCalldata", abi.encodeCall(QVaultV2.approveRecovery, (hNext)));
+        vm.serializeBytes(root, "finalizeCalldata", abi.encodeCall(QVaultV2.finalizeRecovery, ()));
+        vm.serializeBytes(root, "registerCalldata", abi.encodeCall(IMlDsa65Verifier.register, (pkMain)));
+        vm.serializeBytes32(root, "recPubSeed", PS);
+        vm.serializeBytes32(root, "recRoot", RT);
+        vm.serializeAddress(root, "guardians", _asArray(g));
+        string memory out =
+            vm.serializeBytes(root, "createCalldata", abi.encodeCall(QVaultFactoryV2.create, (hMain, PS, RT, g)));
+        vm.writeJson(out, "./test/vectors/digest-v2.json");
+    }
+
     function _asArray(address[3] memory g) internal pure returns (address[] memory a) {
         a = new address[](3);
         for (uint256 i; i < 3; ++i) a[i] = g[i];

@@ -38,6 +38,17 @@ const ERRORS = {
   [sel('TransferFailed()')]: () => 'TransferFailed: the transfer was refused (balance too low, or the recipient/token rejected it)',
   [sel('KeyAlreadyUsed()')]: () => 'KeyAlreadyUsed: this key was installed in the vault before',
   [sel('VaultExists(address)')]: (d) => `VaultExists: a vault already exists at 0x${d.slice(24, 64)}`,
+  // QVaultV2 / QVaultFactoryV2
+  [sel('WrongKey()')]: () => 'WrongKey: the public key is not the vault\'s main key',
+  [sel('KeyNotRegistered()')]: () => 'KeyNotRegistered: that ML-DSA key is not registered in the verifier',
+  [sel('SameKey()')]: () => 'SameKey: that key is already the main key',
+  [sel('BadGuardians()')]: () => 'BadGuardians: guardians must be all zero or three distinct non-zero addresses',
+  [sel('BadRecoveryKey()')]: () => 'BadRecoveryKey: the recovery key must be non-zero',
+  [sel('RecoveryPending()')]: () => 'RecoveryPending: a recovery proposal is already pending',
+  [sel('NoPendingRecovery()')]: () => 'NoPendingRecovery: there is no recovery proposal to finalize',
+  [sel('TooEarly()')]: () => 'TooEarly: the 48-hour recovery delay has not passed',
+  [sel('NotGuardian()')]: () => 'NotGuardian: the sender is not a guardian of this vault',
+  [sel('AlreadyApproved()')]: () => 'AlreadyApproved: this guardian already approved that key',
 };
 
 export function decodeRevert(data) {

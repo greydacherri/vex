@@ -1,0 +1,211 @@
+// On-chain reads for QVaultV2 / QVaultFactoryV2 / MlDsa65Verifier over JSON-RPC, and the pipelines that turn a
+// main-key action or a recovery-key proposal into signed calldata. Used by the app and by e2e/flow-v2.mjs, so both
+// run the same checks. (Kept apart from vault.js, the stage-1 module, so neither grows past a readable size.)
+//
+// Rules enforced here, before anything is signed:
+//  - the kit is the right kind for the job (validateKit with version 2 and the role);
+//  - the key is the vault's current key (main: keccak256(pk) == mainKeyHash; recovery: (recPubSeed, recRoot));
+//  - the locally computed digest equals the vault's own digest()/recoveryDigest() at the same block (eth_call);
+//  - the signature verifies (ML-DSA verify / WOTS verify) against the on-chain key before it is returned;
+//  - recovery leaves follow the stage-1 rules over the recovery bitmap of the current recovery epoch; the caller must
+//    seal and save `kitAfter` BEFORE the calldata leaves the page (the leaf is burned from then on, even if the
+//    proposal reverts);
+//  - Migrate is refused while a recovery proposal is pending (the contract allows it; the app does not).
+import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
+import { rpc } from './rpc.js';
+import { encodeParamsV2, encodeExecuteV2, actionDigestV2, recoveryDigest, encodeProposeRecovery, encodeRegister, KIND_V2 } from './abi.js';
+import {
+  validateKit, nextLeaf, findRetryLeaf, signAction, markRevealed, highestUsedLeaf, bytesToHex, hexToBytes, RECOVERY_PROPOSE,
+} from './signer.js';
+import { keygen, sign as mlSign, verify as mlVerify, keyHash } from './mldsa.js';
+import { computeVaultAddressV2 } from './create2.js';
+import { call, DigestMismatchError, KeyMismatchError, VaultAddressMismatchError } from './vault.js';
+
+const enc = new TextEncoder();
+const sel = (sig) => bytesToHex(keccak_256(enc.encode(sig)).slice(0, 4));
+const word = (v) => BigInt(v).toString(16).padStart(64, '0');
+const b32Hex = (b) => (b instanceof Uint8Array ? bytesToHex(b) : String(b)).toLowerCase();
+const toBig = (h) => BigInt(h === '0x' ? 0 : h);
+const toAddr = (h) => '0x' + h.slice(-40).toLowerCase();
+const ZERO32 = '0x' + '00'.repeat(32);
+const ZERO_ADDR = '0x' + '00'.repeat(20);
+
+/** Explicit gas limit for MlDsa65Verifier.register (~13.9M used): under the 16,777,216 per-transaction cap. */
+export const REGISTER_GAS_LIMIT = 15_000_000n;
+export const TX_GAS_CAP = 16_777_216n;
+/** QVaultV2.RECOVERY_DELAY, seconds. */
+export const RECOVERY_DELAY = 48n * 3600n;
+
+export class RecoveryPendingError extends Error {
+  constructor(msg) { super(msg); this.name = 'RecoveryPendingError'; }
+}
+
+// ----------------------------------------------------------------- reads
+
+export async function isRegistered(url, mlDsaVerifier, pkHash, block = 'latest') {
+  return toBig(await call(url, mlDsaVerifier, sel('isRegistered(bytes32)') + b32Hex(pkHash).slice(2), block)) !== 0n;
+}
+
+/**
+ * QVaultV2 state at one block (a pinned number keeps all reads consistent; 'latest' is resolved first).
+ * `recHighestUsed` is the highest used leaf of the CURRENT recovery key (-1 if none), from the 4 recUsedBitmap words
+ * recoveryEpoch*4 .. recoveryEpoch*4+3. `pending.eta === 0n` means nothing is pending.
+ */
+export async function readVaultV2(url, vault, block = 'latest') {
+  const at = block === 'latest' ? await rpc(url, 'eth_blockNumber', []) : block;
+  const get = (sig, arg = '') => call(url, vault, sel(sig) + arg, at);
+  const [nonce, mainKeyHash, recPubSeed, recRoot, epochH, recNonce, gEpoch, pend, ml, ...gs] = await Promise.all([
+    get('nonce()'), get('mainKeyHash()'), get('recPubSeed()'), get('recRoot()'), get('recoveryEpoch()'),
+    get('recoveryNonce()'), get('guardianEpoch()'), get('pending()'), get('mlDsaVerifier()'),
+    ...[0, 1, 2].map((i) => get('guardians(uint256)', word(i))),
+  ]);
+  const recoveryEpoch = toBig(epochH);
+  const words = await Promise.all([0n, 1n, 2n, 3n].map(async (k) => toBig(await get('recUsedBitmap(uint256)', word(recoveryEpoch * 4n + k)))));
+  const p = pend.slice(2);
+  return {
+    block: at,
+    nonce: toBig(nonce),
+    mainKeyHash: mainKeyHash.toLowerCase(),
+    recPubSeed: hexToBytes(recPubSeed, 32),
+    recRoot: hexToBytes(recRoot, 32),
+    recoveryEpoch,
+    recoveryNonce: toBig(recNonce),
+    recHighestUsed: highestUsedLeaf(words),
+    guardians: gs.map(toAddr),
+    guardianEpoch: toBig(gEpoch),
+    pending: { newMainKeyHash: '0x' + p.slice(0, 64), eta: BigInt('0x' + p.slice(64, 128)), source: Number(BigInt('0x' + p.slice(128, 192))) },
+    mlDsaVerifier: toAddr(ml),
+  };
+}
+
+export async function isRecoveryLeafUsed(url, vault, leaf, block = 'latest') {
+  return toBig(await call(url, vault, sel('isRecoveryLeafUsed(uint256)') + word(leaf), block)) !== 0n;
+}
+
+export async function onchainDigestV2(url, vault, kind, params, block = 'latest') {
+  const pad = (32 - (params.length % 32)) % 32;
+  const data = sel('digest(uint8,bytes)') + word(kind) + word(64) + word(params.length) + bytesToHex(params).slice(2) + '00'.repeat(pad);
+  return (await call(url, vault, data, block)).toLowerCase();
+}
+
+export async function onchainRecoveryDigest(url, vault, newMainKeyHash, block = 'latest') {
+  return (await call(url, vault, sel('recoveryDigest(bytes32)') + b32Hex(newMainKeyHash).slice(2), block)).toLowerCase();
+}
+
+/**
+ * V2 vault address for these arguments on `net` = {chainId, factoryV2, mlDsaVerifier, verifier} (config.js).
+ * Computed locally (CREATE2, lib/create2.js); the RPC's factoryV2.predict must agree or this throws.
+ */
+export async function predictVaultV2(url, net, { mainKeyHash, recPubSeed, recRoot, guardians }) {
+  const local = computeVaultAddressV2({
+    chainId: net.chainId, factoryV2: net.factoryV2, mlDsaVerifier: net.mlDsaVerifier, recoveryVerifier: net.verifier,
+    mainKeyHash, recPubSeed, recRoot, guardians,
+  });
+  const data = sel('predict(bytes32,bytes32,bytes32,address[3])') + [mainKeyHash, recPubSeed, recRoot].map((b) => b32Hex(b).slice(2)).join('')
+    + guardians.map((a) => a.slice(2).toLowerCase().padStart(64, '0')).join('');
+  const remote = toAddr(await call(url, net.factoryV2, data));
+  if (remote !== local) throw new VaultAddressMismatchError(local, remote);
+  return local;
+}
+
+// ----------------------------------------------------------------- main key
+
+/** The ML-DSA-65 key pair of a main kit (FIPS 204 KeyGen from the kit seed) and its id keccak256(pk). */
+export function mainKeyFromKit(kit) {
+  const { pk, sk } = keygen(hexToBytes(kit.seed, 32));
+  return { pk, sk, hash: keyHash(pk) };
+}
+
+/**
+ * The register(pk) transaction for a main key, or null when the key is already registered (nothing to send).
+ * One transaction of ~13.9M gas, sent with the explicit limit REGISTER_GAS_LIMIT (< 16,777,216).
+ */
+export async function prepareRegistration(url, mlDsaVerifier, pk) {
+  if (await isRegistered(url, mlDsaVerifier, keyHash(pk))) return null;
+  return { to: mlDsaVerifier, data: encodeRegister(pk), gas: '0x' + REGISTER_GAS_LIMIT.toString(16) };
+}
+
+function checkGuardians(g) {
+  const z = g.map((a) => a.toLowerCase() === ZERO_ADDR);
+  if (z.every(Boolean)) return;
+  if (z.some(Boolean) || new Set(g.map((a) => a.toLowerCase())).size !== 3) {
+    throw new Error('Guardians must be all empty (disabled) or three different addresses.');
+  }
+}
+
+/** Refuses a proposed main key the vault would reject (and that, if it slipped through, could not sign). */
+async function checkNewMainKey(url, st, h) {
+  const hex = b32Hex(h);
+  if (hex === ZERO32 || !(await isRegistered(url, st.mlDsaVerifier, hex, st.block))) {
+    throw new Error(`The new main key ${hex} is not registered in the ML-DSA verifier. Register it first.`);
+  }
+  if (hex === st.mainKeyHash) throw new Error('That key is already the main key of this vault.');
+}
+
+/**
+ * Build signed execute(kind, params, pk, sig) calldata for one main-key action. Any failure throws and nothing is
+ * signed. ML-DSA keys are stateless (no leaf to burn); replay is prevented by the vault nonce.
+ */
+export async function prepareActionV2({ url, chainId, kit, kind, fields }) {
+  validateKit(kit, { chainId, version: 2, role: 'main' });
+  const params = encodeParamsV2(kind, fields);
+  const st = await readVaultV2(url, kit.vault);
+  const key = mainKeyFromKit(kit);
+  if (key.hash !== st.mainKeyHash) {
+    throw new KeyMismatchError('This main-key kit is not the vault\'s current main key (it was rotated or recovered). Open the newest main kit.');
+  }
+  if (kind === KIND_V2.Migrate && st.pending.eta !== 0n) {
+    throw new RecoveryPendingError('A recovery proposal is pending on this vault. Cancel it first (Cancel recovery), then migrate.');
+  }
+  if (kind === KIND_V2.RotateMain) await checkNewMainKey(url, st, fields.newMainKeyHash);
+  if (kind === KIND_V2.SetGuardians) checkGuardians(fields.guardians);
+
+  const local = actionDigestV2({ chainId, vault: kit.vault, nonce: st.nonce, kind, params });
+  const digestHex = bytesToHex(local);
+  const remote = await onchainDigestV2(url, kit.vault, kind, params, st.block);
+  if (remote !== digestHex) throw new DigestMismatchError(digestHex, remote);
+
+  const sig = mlSign(key.sk, local);
+  if (!mlVerify(key.pk, local, sig)) throw new Error('Signature failed self-verification against the main key. Nothing was sent.');
+  return { nonce: st.nonce, digestHex, params, sig, keyHash: key.hash, calldata: encodeExecuteV2(kind, params, key.pk, sig) };
+}
+
+// ----------------------------------------------------------------- recovery key
+
+/**
+ * Build signed proposeRecovery(newMainKeyHash, wotsSig) calldata. `key` = wots.deriveKey(kit seed).
+ * Steps, any failure throws and nothing is signed:
+ *  1. read the vault at one block: the kit's key must be the vault's current recovery key, no proposal may be
+ *     pending, and the new main key must be registered, non-zero and not the current main key;
+ *  2. local recoveryDigest must equal the vault's recoveryDigest(newMainKeyHash);
+ *  3. leaf = a revealed leaf that already signed this exact digest and is above the highest used recovery leaf
+ *     (re-send), else the next leaf above both the kit's record and the highest used recovery leaf;
+ *  4. sign, and verify the signature against the on-chain recovery key.
+ * Returns `kitAfter` (leaf marked revealed): the caller must seal and save it BEFORE the calldata leaves the page.
+ */
+export async function prepareRecovery({ url, chainId, kit, key, newMainKeyHash }) {
+  validateKit(kit, { chainId, version: 2, role: 'recovery' });
+  const st = await readVaultV2(url, kit.vault);
+  if (bytesToHex(st.recPubSeed) !== bytesToHex(key.pubSeed) || bytesToHex(st.recRoot) !== bytesToHex(key.root)) {
+    throw new KeyMismatchError('This recovery kit is not the vault\'s current recovery key (it was replaced). Open the newest recovery kit.');
+  }
+  if (st.pending.eta !== 0n) {
+    throw new RecoveryPendingError(`A recovery proposal (${st.pending.source === 1 ? 'recovery key' : 'guardians'}) is already pending. Nothing was signed.`);
+  }
+  await checkNewMainKey(url, st, newMainKeyHash);
+
+  const local = recoveryDigest({ chainId, vault: kit.vault, recoveryNonce: st.recoveryNonce, newMainKeyHash });
+  const digestHex = bytesToHex(local);
+  const remote = await onchainRecoveryDigest(url, kit.vault, newMainKeyHash, st.block);
+  if (remote !== digestHex) throw new DigestMismatchError(digestHex, remote);
+
+  const used = (l) => isRecoveryLeafUsed(url, kit.vault, l, st.block);
+  const retry = await findRetryLeaf(kit, digestHex, used, st.recHighestUsed);
+  const leaf = retry ?? await nextLeaf(kit, used, { kind: RECOVERY_PROPOSE, highestOnchainUsed: st.recHighestUsed });
+  const sig = signAction(kit, key, leaf, local, RECOVERY_PROPOSE, { pubSeed: st.recPubSeed, root: st.recRoot, highestUsed: st.recHighestUsed });
+  return {
+    leaf, retry: retry !== null, recoveryNonce: st.recoveryNonce, digestHex, sig,
+    calldata: encodeProposeRecovery(newMainKeyHash, sig),
+    kitAfter: markRevealed(kit, leaf, digestHex),
+  };
+}

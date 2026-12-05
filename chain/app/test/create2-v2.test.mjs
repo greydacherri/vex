@@ -25,3 +25,19 @@ test('init code hash and CREATE2 address recomputed from the pinned code equal t
   const addr = bytesToHex(keccak_256(hexToBytes(`ff${pad32(V.factory).slice(24)}${salt.slice(2)}${initHash.slice(2)}`))).slice(-40);
   assert.equal(`0x${addr}`, V.vault.toLowerCase());
 });
+
+test('computeVaultAddressV2 (app library) equals the forge export; every argument moves the address', async () => {
+  const { computeVaultAddressV2 } = await import('../lib/create2.js');
+  const args = {
+    chainId: V.chainId, factoryV2: V.factory, mlDsaVerifier: V.mlDsaVerifier, recoveryVerifier: V.recoveryVerifier,
+    mainKeyHash: V.mainKeyHash, recPubSeed: V.recPubSeed, recRoot: V.recRoot, guardians: V.guardians,
+  };
+  const a = computeVaultAddressV2(args);
+  assert.equal(a, V.vault.toLowerCase());
+  const other = '0x' + '77'.repeat(32);
+  for (const over of [{ chainId: 1 }, { mlDsaVerifier: V.recoveryVerifier }, { recoveryVerifier: V.mlDsaVerifier }, { mainKeyHash: other },
+    { recPubSeed: other }, { recRoot: other }, { guardians: [V.guardians[1], V.guardians[0], V.guardians[2]] }]) {
+    assert.notEqual(computeVaultAddressV2({ ...args, ...over }), a, Object.keys(over)[0]);
+  }
+  assert.throws(() => computeVaultAddressV2({ ...args, guardians: V.guardians.slice(0, 2) }), TypeError);
+});

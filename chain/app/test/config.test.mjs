@@ -31,6 +31,15 @@ test('config factories match deployments/*.json', () => {
     assert.ok(CHAINS[d.chainId], `chain ${d.chainId} in config`);
     assert.equal(CHAINS[d.chainId].factory, d.factory, `factory for ${d.chainId}`);
     assert.equal(CHAINS[d.chainId].verifier, d.verifier, `verifier for ${d.chainId}`);
+    assert.equal(CHAINS[d.chainId].factoryV2, d.factoryV2 ?? null, `factoryV2 for ${d.chainId}`);
+    assert.equal(CHAINS[d.chainId].mlDsaVerifier, d.mlDsaVerifier ?? null, `mlDsaVerifier for ${d.chainId}`);
+  }
+  assert.equal(CHAINS[46630].factoryV2, null);
+  assert.equal(CHAINS[84532].factoryV2, null);
+  for (const c of Object.values(CHAINS)) {
+    assert.ok('factoryV2' in c && 'mlDsaVerifier' in c, `${c.name}: V2 entries present (null when not deployed)`);
+    assert.equal(!c.factoryV2, !c.mlDsaVerifier, `${c.name}: factoryV2 and mlDsaVerifier set together`);
+    if (c.factoryV2) assert.ok(c.verifier, `${c.name}: factoryV2 needs the WOTS verifier (recovery key)`);
   }
   assert.equal(CHAINS[46630].factory, null);
   assert.equal(CHAINS[84532].factory, null);
