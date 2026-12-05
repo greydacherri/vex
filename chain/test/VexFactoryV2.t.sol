@@ -192,7 +192,7 @@ contract VexFactoryV2Test is Test, MlDsaFixtures, TxGas {
     }
 
     /// @notice Writes the V2 ABI/digest vector consumed by chain/app/test/abi-v2.test.mjs: params, digests and calldata
-    /// for kinds 0-6, the recovery digest, and propose/approve/finalize/register/create calldata. The vault is created by
+    /// for kinds 0-11, the recovery digest, the role calldata (dailySpend, agentSpend, freeze), and propose/approve/finalize/register/create calldata. The vault is created by
     /// the canonical (default-profile) factory artifact, so the digests are those of the shipped VexV2 code. nonce and
     /// recoveryNonce are set to non-zero values (storage slots 1 and 5, checked through the getters) so their encoding
     /// is exercised. Signatures are fixed byte patterns: this vector checks encoding, not validity.
@@ -217,18 +217,30 @@ contract VexFactoryV2Test is Test, MlDsaFixtures, TxGas {
         tokens[0] = address(0x1111111111111111111111111111111111111111);
         tokens[1] = address(0x2222222222222222222222222222222222222222);
 
-        bytes[7] memory params = [
+        address[] memory dTokens = new address[](3);
+        (dTokens[0], dTokens[1], dTokens[2]) = (address(0), tokens[0], tokens[1]);
+        uint256[] memory dLimits = new uint256[](3);
+        (dLimits[0], dLimits[1], dLimits[2]) = (1 ether, 50e18, 30e18);
+        address[] memory rcpts = new address[](2);
+        (rcpts[0], rcpts[1]) = (FIX_ALICE, address(0xB0B));
+
+        bytes[12] memory params = [
             abi.encode(FIX_ALICE, uint256(1 ether)),
             abi.encode(address(0x3333333333333333333333333333333333333333), FIX_ALICE, uint256(12345)),
             abi.encode(hNext),
             abi.encode(address(0x4444444444444444444444444444444444444444), tokens),
             abi.encode(keccak256("v2 vector pubSeed"), keccak256("v2 vector root")),
             abi.encode(_g(FIX_G1, FIX_G2, FIX_G4)),
+            bytes(""),
+            abi.encode(address(0xDA01), dTokens, dLimits),
+            abi.encode(address(0xA901), tokens[0], rcpts, uint256(50e18), uint64(1_702_592_000)),
+            abi.encode(address(0xA901)),
+            abi.encode(address(0x5E01)),
             bytes("")
         ];
 
         string memory root = "digestVectorV2";
-        for (uint8 k; k < 7; ++k) {
+        for (uint8 k; k < 12; ++k) {
             string memory e = string.concat("k", vm.toString(k));
             vm.serializeBytes(e, "params", params[k]);
             vm.serializeBytes32(e, "digest", vault.digest(k, params[k]));
@@ -249,6 +261,10 @@ contract VexFactoryV2Test is Test, MlDsaFixtures, TxGas {
         vm.serializeBytes(root, "proposeCalldata", abi.encodeCall(VexV2.proposeRecovery, (hNext, wotsSig)));
         vm.serializeBytes(root, "approveCalldata", abi.encodeCall(VexV2.approveRecovery, (hNext)));
         vm.serializeBytes(root, "finalizeCalldata", abi.encodeCall(VexV2.finalizeRecovery, ()));
+        vm.serializeBytes(root, "dailySpendCalldata", abi.encodeCall(VexV2.dailySpend, (tokens[0], FIX_ALICE, 12345)));
+        vm.serializeBytes(root, "dailySpendEthCalldata", abi.encodeCall(VexV2.dailySpend, (address(0), FIX_ALICE, 1 ether)));
+        vm.serializeBytes(root, "agentSpendCalldata", abi.encodeCall(VexV2.agentSpend, (tokens[0], address(0xB0B), 777)));
+        vm.serializeBytes(root, "freezeCalldata", abi.encodeCall(VexV2.freeze, ()));
         vm.serializeBytes(root, "registerCalldata", abi.encodeCall(IMlDsa65Verifier.register, (pkMain)));
         vm.serializeBytes32(root, "recPubSeed", PS);
         vm.serializeBytes32(root, "recRoot", RT);

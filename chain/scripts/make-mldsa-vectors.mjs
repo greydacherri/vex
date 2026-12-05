@@ -52,8 +52,8 @@ function keyFromSeed(seed) {
 const flip = (b, byte, bit = 0) => { const c = Buffer.from(b); c[byte] ^= 1 << bit; return c; };
 
 function digest() {
-  const keys = [1, 2, 3].map((i) => keyFromSeed(Buffer.from(keccak_256(new TextEncoder().encode(`QVAULT-MLDSA-SEED-${i}`)))));
-  const msg = (i) => Buffer.from(keccak_256(new TextEncoder().encode(`QVAULT-MLDSA-DIGEST-${i}`)));
+  const keys = [1, 2, 3].map((i) => keyFromSeed(Buffer.from(keccak_256(new TextEncoder().encode(`VEX-MLDSA-SEED-${i}`)))));
+  const msg = (i) => Buffer.from(keccak_256(new TextEncoder().encode(`VEX-MLDSA-DIGEST-${i}`)));
   const cases = [];
   const add = (_signer, pk, m, sig, passed, reason) => {
     // Every case gives its expected result under the generating implementation too.
@@ -84,7 +84,7 @@ function digest() {
   add(a, a.raw, m, sign(null, m, b.priv), false, 'signature by key 1 under key 0');
   out('mldsa65-digest.json', {
     generator: 'chain/scripts/make-mldsa-vectors.mjs digest (Node crypto / OpenSSL ML-DSA-65, pure, empty context)',
-    seeds: 'keccak256("QVAULT-MLDSA-SEED-<i>"), i = 1, 2, 3 (FIPS 204 KeyGen seed xi)',
+    seeds: 'keccak256("VEX-MLDSA-SEED-<i>"), i = 1, 2, 3 (FIPS 204 KeyGen seed xi)',
     pk: cases.map((c) => c.pk), digest: cases.map((c) => c.digest), sig: cases.map((c) => c.sig),
     passed: cases.map((c) => c.passed), reason: cases.map((c) => c.reason),
   });
@@ -92,9 +92,9 @@ function digest() {
 
 async function js() {
   const { keygen, sign, verify, keyHash } = await import('../app/lib/mldsa.js');
-  const seed = Buffer.from(keccak_256(new TextEncoder().encode('QVAULT-MLDSA-JS-SEED')));
+  const seed = Buffer.from(keccak_256(new TextEncoder().encode('VEX-MLDSA-JS-SEED')));
   const { pk, sk } = keygen(seed);
-  const digests = [Buffer.alloc(32), Buffer.alloc(32, 0xff), Buffer.from(keccak_256(new TextEncoder().encode('QVAULT-MLDSA-JS-DIGEST')))];
+  const digests = [Buffer.alloc(32), Buffer.alloc(32, 0xff), Buffer.from(keccak_256(new TextEncoder().encode('VEX-MLDSA-JS-DIGEST')))];
   const cases = digests.map((d) => {
     const sig = sign(sk, d);
     if (!verify(pk, d, sig)) throw new Error('self-check failed');

@@ -367,4 +367,125 @@ contract GasV2Test is Test, MlDsaFixtures, TxGas {
         _measure("FinalizeRecovery", address(vault), abi.encodeCall(VexV2.finalizeRecovery, ()));
         assertEq(vault.mainKeyHash(), hNext);
     }
+
+    // ---- stage 3: daily key, agents, sentinel (kinds 7-11) and the role entry points
+
+    uint64 constant EXP = uint64(T0 + 30 days);
+
+    function _addrs(uint256 n, uint256 base) internal pure returns (address[] memory a) {
+        a = new address[](n);
+        for (uint256 i; i < n; ++i) a[i] = address(uint160(base + i + 1));
+    }
+
+    /// @dev A main-key action run for real but not measured (a setup step in its own earlier transaction).
+    function _prime(string memory fixture, uint8 kind, bytes memory params) internal {
+        FixtureCase memory c = _fixtureCase(fixture);
+        assertEq(c.kind, kind, "fixture kind");
+        assertEq(c.params, params, "fixture params");
+        assertEq(c.nonce, vault.nonce(), "fixture nonce");
+        assertEq(c.digest, vault.digest(kind, params), "fixture digest");
+        vault.execute(kind, params, pkMain, c.sig);
+    }
+
+    /// @dev Eight distinct tokens as the generator builds them: ETH, the three mock tokens and 0x7101..0x7104; `other`
+    /// = 0x7201..0x7208 (and key D2). Limits 1..8 ether.
+    function _daily8(bool other) internal pure returns (bytes memory) {
+        address[] memory t = new address[](8);
+        uint256[] memory l = new uint256[](8);
+        for (uint256 i; i < 8; ++i) {
+            if (other) t[i] = address(uint160(0x7200 + i + 1));
+            else if (i >= 4) t[i] = address(uint160(0x7100 + i - 3));
+            l[i] = (i + 1) * 1 ether;
+        }
+        if (!other) (t[0], t[1], t[2], t[3]) = (address(0), FIX_TOKEN, FIX_NR_TOKEN, FIX_CB_TOKEN);
+        return abi.encode(other ? FIX_D2 : FIX_D1, t, l);
+    }
+
+    function _dailyA() internal pure returns (bytes memory) {
+        address[] memory t = new address[](3);
+        uint256[] memory l = new uint256[](3);
+        (t[0], t[1], t[2]) = (address(0), FIX_TOKEN, FIX_NR_TOKEN);
+        (l[0], l[1], l[2]) = (1 ether, 50e18, 30e18);
+        return abi.encode(FIX_D1, t, l);
+    }
+
+    function _agentA() internal pure returns (bytes memory) {
+        address[] memory r = new address[](2);
+        (r[0], r[1]) = (FIX_ALICE, FIX_BOB);
+        return abi.encode(FIX_A1, FIX_TOKEN, r, uint256(50e18), EXP);
+    }
+
+    /// @dev Worst case: a daily key with eight tokens is replaced by another key with eight others (clears 8, writes 8).
+    function test_gasSetDailyKey_8_tokens() public {
+        _prime("daily_8_n0", 7, _daily8(false));
+        _execMainAt("SetDailyKey_replace_8_tokens", "daily_8_other_n1", 7, _daily8(true));
+        assertEq(vault.dailyKey(), FIX_D2);
+    }
+
+    /// @dev Worst case: an agent with eight recipients is replaced by one with eight others.
+    function test_gasSetAgent_8_recipients() public {
+        _prime("agent_8r_n0", 8, abi.encode(FIX_A1, FIX_TOKEN, _addrs(8, 0xAC00), uint256(50e18), EXP));
+        _execMainAt("SetAgent_replace_8_recipients", "agent_8r_other_n1", 8, abi.encode(FIX_A1, FIX_TOKEN, _addrs(8, 0xAD00), uint256(50e18), EXP));
+        assertEq(vault.agents().length, 1);
+    }
+
+    function test_gasRevokeAgent() public {
+        _prime("agent_a_n0", 8, _agentA());
+        _execMainAt("RevokeAgent", "revoke_a1_n1", 9, abi.encode(FIX_A1));
+        assertEq(vault.agents().length, 0);
+    }
+
+    function test_gasSetSentinel() public {
+        _execMain("SetSentinel", "set_sentinel_n0", 10, abi.encode(FIX_S1));
+        assertEq(vault.sentinel(), FIX_S1);
+    }
+
+    /// @dev The vault is frozen first (sentinel installed at n0, frozen); Unfreeze is signed at n1.
+    function test_gasUnfreeze() public {
+        _prime("set_sentinel_n0", 10, abi.encode(FIX_S1));
+        vm.prank(FIX_S1);
+        vault.freeze();
+        assertTrue(vault.frozen());
+        _execMainAt("Unfreeze", "unfreeze_n1", 11, bytes(""));
+        assertFalse(vault.frozen());
+    }
+
+    function test_gasFreeze() public {
+        _prime("set_sentinel_n0", 10, abi.encode(FIX_S1));
+        vm.etch(FIX_S1, address(meter).code);
+        _measureFrom(GasMeter(FIX_S1), "Freeze", address(vault), abi.encodeCall(VexV2.freeze, ()));
+        assertTrue(vault.frozen());
+    }
+
+    function test_gasDailySpendETH() public {
+        _prime("daily_a_n0", 7, _dailyA());
+        vm.etch(FIX_D1, address(meter).code);
+        _measureFrom(GasMeter(FIX_D1), "DailySpend_ETH", address(vault), abi.encodeCall(VexV2.dailySpend, (address(0), FIX_ALICE, 0.5 ether)));
+        assertEq(vault.dailySpent(address(0)), 0.5 ether);
+    }
+
+    function test_gasDailySpendERC20() public {
+        _prime("daily_a_n0", 7, _dailyA());
+        vm.etch(FIX_D1, address(meter).code);
+        _measureFrom(GasMeter(FIX_D1), "DailySpend_ERC20", address(vault), abi.encodeCall(VexV2.dailySpend, (FIX_TOKEN, FIX_ALICE, 10e18)));
+        assertEq(vault.dailySpent(FIX_TOKEN), 10e18);
+    }
+
+    function test_gasAgentSpend() public {
+        _prime("agent_a_n0", 8, _agentA());
+        vm.etch(FIX_A1, address(meter).code);
+        _measureFrom(GasMeter(FIX_A1), "AgentSpend_ERC20", address(vault), abi.encodeCall(VexV2.agentSpend, (FIX_TOKEN, FIX_ALICE, 10e18)));
+        assertEq(vault.agentSpent(FIX_A1), 10e18);
+    }
+
+    /// @dev As _execMain after earlier primed actions (the fixture nonce is checked against the vault).
+    function _execMainAt(string memory name, string memory fixture, uint8 kind, bytes memory params) internal {
+        FixtureCase memory c = _fixtureCase(fixture);
+        assertEq(c.kind, kind, "fixture kind");
+        assertEq(c.params, params, "fixture params");
+        assertEq(c.nonce, vault.nonce(), "fixture nonce");
+        assertEq(c.digest, vault.digest(kind, params), "fixture digest");
+        _measure(name, address(vault), abi.encodeCall(VexV2.execute, (kind, params, pkMain, c.sig)));
+        assertEq(vault.nonce(), c.nonce + 1, "executed");
+    }
 }

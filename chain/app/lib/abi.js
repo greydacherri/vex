@@ -140,6 +140,9 @@ const SEL_PROPOSE = selector('proposeRecovery(bytes32,bytes)');
 const SEL_APPROVE = selector('approveRecovery(bytes32)');
 const SEL_FINALIZE = selector('finalizeRecovery()');
 const SEL_REGISTER = selector('register(bytes)');
+const SEL_DAILY_SPEND = selector('dailySpend(address,address,uint256)');
+const SEL_AGENT_SPEND = selector('agentSpend(address,address,uint256)');
+const SEL_FREEZE = selector('freeze()');
 const SEL_CREATE_V2 = selector('create(bytes32,bytes32,bytes32,address[3])');
 
 export const ML_DSA_PK_BYTES = 1952;
@@ -147,7 +150,37 @@ export const ML_DSA_SIG_BYTES = 3309;
 
 export const KIND_V2 = Object.freeze({
   TransferETH: 0, TransferERC20: 1, RotateMain: 2, Migrate: 3, SetRecovery: 4, SetGuardians: 5, CancelRecovery: 6,
+  SetDailyKey: 7, SetAgent: 8, RevokeAgent: 9, SetSentinel: 10, Unfreeze: 11,
 });
+
+const MAX_POLICY_ITEMS = 8;
+const MAX_U64 = (1n << 64n) - 1n;
+
+function addrList(list, name) {
+  if (!Array.isArray(list) || list.length > MAX_POLICY_ITEMS) throw new TypeError(`${name} must be an array of at most ${MAX_POLICY_ITEMS}`);
+  return list.map((a, i) => addr(a, `${name}[${i}]`));
+}
+
+// abi.encode(address, address[], uint256[]) for SetDailyKey: head = (key, offset of tokens, offset of limits), then tails.
+function encodeSetDailyKey({ key, tokens, limits }) {
+  const t = addrList(tokens, 'tokens');
+  if (!Array.isArray(limits) || limits.length !== t.length) throw new TypeError('limits must match tokens in length');
+  return concat([
+    addr(key, 'key'), uint(96n, 'offset'), uint(BigInt(96 + 32 * (1 + t.length)), 'offset'),
+    uint(BigInt(t.length), 'length'), ...t,
+    uint(BigInt(limits.length), 'length'), ...limits.map((l, i) => uint(l, `limits[${i}]`)),
+  ]);
+}
+
+// abi.encode(address agent, address token, address[] recipients, uint256 dailyLimit, uint64 expiry).
+function encodeSetAgent({ agent, token, recipients, dailyLimit, expiry }) {
+  const r = addrList(recipients, 'recipients');
+  if (typeof expiry !== 'bigint' || expiry > MAX_U64) throw new TypeError('expiry must be a bigint that fits uint64');
+  return concat([
+    addr(agent, 'agent'), addr(token, 'token'), uint(160n, 'offset'), uint(dailyLimit, 'dailyLimit'), uint(expiry, 'expiry'),
+    uint(BigInt(r.length), 'length'), ...r,
+  ]);
+}
 
 function guardianWords(g) {
   if (!Array.isArray(g) || g.length !== 3) throw new TypeError('guardians must be an array of 3 addresses');
@@ -159,7 +192,7 @@ function sized(b, n, name) {
   return b;
 }
 
-/** abi.encode of the V2 action's fields (kind 6, CancelRecovery, has none: empty params). */
+/** abi.encode of the V2 action's fields (kinds 6 CancelRecovery and 11 Unfreeze have none: empty params). */
 export function encodeParamsV2(kind, f) {
   if (!isObj(f)) throw new TypeError('fields must be an object');
   switch (kind) {
@@ -173,6 +206,17 @@ export function encodeParamsV2(kind, f) {
       return concat(guardianWords(f.guardians));
     case 6:
       if (Object.keys(f).length) throw new TypeError('CancelRecovery takes no fields');
+      return new Uint8Array(0);
+    case 7:
+      return encodeSetDailyKey(f);
+    case 8:
+      return encodeSetAgent(f);
+    case 9:
+      return addr(f.agent, 'agent');
+    case 10:
+      return addr(f.sentinel, 'sentinel');
+    case 11:
+      if (Object.keys(f).length) throw new TypeError('Unfreeze takes no fields');
       return new Uint8Array(0);
     default:
       throw new TypeError('unknown V2 action kind');
@@ -234,6 +278,21 @@ export function encodeFinalizeRecovery() {
 /** MlDsa65Verifier.register(bytes pk). */
 export function encodeRegister(pk) {
   return toHex(concat([SEL_REGISTER, uint(32n, 'offset'), dynBytes(sized(pk, ML_DSA_PK_BYTES, 'pk'))]));
+}
+
+/** dailySpend(address token, address to, uint256 amount); token = address(0) is ETH. Sent by the daily key. */
+export function encodeDailySpend({ token, to, amount }) {
+  return toHex(concat([SEL_DAILY_SPEND, addr(token, 'token'), addr(to, 'to'), uint(amount, 'amount')]));
+}
+
+/** agentSpend(address token, address to, uint256 amount). Sent by an agent. */
+export function encodeAgentSpend({ token, to, amount }) {
+  return toHex(concat([SEL_AGENT_SPEND, addr(token, 'token'), addr(to, 'to'), uint(amount, 'amount')]));
+}
+
+/** freeze(). Sent by the sentinel. */
+export function encodeFreeze() {
+  return toHex(SEL_FREEZE);
 }
 
 /** VexFactoryV2.create(bytes32 mainKeyHash, bytes32 recPubSeed, bytes32 recRoot, address[3] guardians). */

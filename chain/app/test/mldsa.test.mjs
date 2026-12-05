@@ -64,8 +64,8 @@ test('OpenSSL digest vectors: every case verifies as expected; seeds give the sa
   for (let i = 0; i < v.pk.length; i++) {
     assert.equal(verify(fromHex(v.pk[i]), fromHex(v.digest[i]), fromHex(v.sig[i])), v.passed[i], v.reason[i]);
   }
-  // seeds = keccak256("QVAULT-MLDSA-SEED-<i>"); case 0 uses seed 1, cases 2 and 4 use seeds 2 and 3
-  const pkOf = (i) => toHex(keygen(keccak_256(new TextEncoder().encode(`QVAULT-MLDSA-SEED-${i}`))).pk);
+  // seeds = keccak256("VEX-MLDSA-SEED-<i>"); case 0 uses seed 1, cases 2 and 4 use seeds 2 and 3
+  const pkOf = (i) => toHex(keygen(keccak_256(new TextEncoder().encode(`VEX-MLDSA-SEED-${i}`))).pk);
   assert.equal(pkOf(1), v.pk[0]);
   assert.equal(pkOf(2), v.pk[2]);
   assert.equal(pkOf(3), v.pk[4]);
