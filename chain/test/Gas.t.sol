@@ -7,6 +7,16 @@ import {QVaultFactory} from "../src/QVaultFactory.sol";
 import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
+import {IPQVerifier} from "../src/interfaces/IPQVerifier.sol";
+
+/// @dev Accepts every signature as leaf 0. WOTS verification cost depends on the digest (chain
+/// lengths), and the digest depends on the vault address and params, so comparing two action kinds
+/// through the real verifier mixes in digest noise. This isolates the action-dependent cost.
+contract AcceptAllVerifier is IPQVerifier {
+    function verify(bytes calldata, bytes32, bytes calldata) external pure returns (bool, uint256) {
+        return (true, 0);
+    }
+}
 
 /// @notice Measures gas per action kind and factory create. Each action is its own test function.
 ///
@@ -32,6 +42,7 @@ contract GasTest is Test {
     MockERC20 token;
     address newVault;
     address alice = address(0xA11CE);
+    QVault flatVault; // same QVault code, constant-cost verifier (see AcceptAllVerifier)
 
     function setUp() public {
         vm.chainId(46630);
@@ -44,6 +55,9 @@ contract GasTest is Test {
         token = new MockERC20();
         token.mint(address(vault), 100e18);
         newVault = factory.create(keccak256("new ps"), keccak256("new root"));
+        flatVault = new QVault(new AcceptAllVerifier(), tree.pubSeed(), tree.root());
+        vm.deal(address(flatVault), 10 ether);
+        token.mint(address(flatVault), 100e18);
     }
 
     function _calldataGas(bytes memory data) internal pure returns (uint256 g) {
@@ -109,18 +123,22 @@ contract GasTest is Test {
     }
 
     /// @dev Both transfer kinds start cold; the token path touches a second contract, so it must cost more.
+    /// Measured on flatVault so the digest-dependent WOTS cost does not enter the comparison, and with
+    /// an existing recipient account: an ETH send to a never-seen address pays the 25,000 new-account
+    /// charge, which can outweigh the token path (the published per-action figures keep that case).
     function test_erc20CostsMoreThanEth() public {
+        vm.deal(alice, 1);
         uint256 snap = vm.snapshotState();
-        uint256 eth = _runNoRecord(0, abi.encode(alice, 1 ether));
+        uint256 eth = _runFlat(0, abi.encode(alice, 1 ether));
         vm.revertToState(snap);
-        uint256 erc = _runNoRecord(1, abi.encode(address(token), alice, 1e18));
+        uint256 erc = _runFlat(1, abi.encode(address(token), alice, 1e18));
         assertGt(erc, eth);
     }
 
-    function _runNoRecord(uint8 kind, bytes memory params) internal returns (uint256 g) {
-        bytes memory sig = tree.signLeaf(0, vault.digest(kind, params));
+    function _runFlat(uint8 kind, bytes memory params) internal returns (uint256 g) {
+        bytes memory sig = new bytes(2496);
         g = gasleft();
-        vault.execute(kind, params, sig);
+        flatVault.execute(kind, params, sig);
         g = g - gasleft();
     }
 }

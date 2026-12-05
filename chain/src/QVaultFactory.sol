@@ -6,7 +6,9 @@ import {QVault} from "./QVault.sol";
 
 /// @title QVaultFactory
 /// @notice Deploys QVaults with CREATE2 so a vault's address is known from its key before it exists.
-/// Salt = keccak256(abi.encode(pubSeed, root)); one vault per initial key. No owner, no fees.
+/// Salt = keccak256(abi.encode(block.chainid, pubSeed, root)); one vault per initial key and chain.
+/// The chain id in the salt keeps a key's vault address different on every chain, even where the
+/// factory itself has the same address. No owner, no fees.
 contract QVaultFactory {
     /// @notice Verifier given to every vault this factory creates.
     IPQVerifier public immutable verifier;
@@ -28,7 +30,7 @@ contract QVaultFactory {
         emit VaultCreated(vault, pubSeed, root);
     }
 
-    /// @notice Address `create(pubSeed, root)` deploys (or deployed) to.
+    /// @notice Address `create(pubSeed, root)` deploys (or deployed) to on this chain.
     function predict(bytes32 pubSeed, bytes32 root) public view returns (address) {
         bytes32 initCodeHash =
             keccak256(abi.encodePacked(type(QVault).creationCode, abi.encode(verifier, pubSeed, root)));
@@ -39,7 +41,7 @@ contract QVaultFactory {
         );
     }
 
-    function _salt(bytes32 pubSeed, bytes32 root) internal pure returns (bytes32) {
-        return keccak256(abi.encode(pubSeed, root));
+    function _salt(bytes32 pubSeed, bytes32 root) internal view returns (bytes32) {
+        return keccak256(abi.encode(block.chainid, pubSeed, root));
     }
 }

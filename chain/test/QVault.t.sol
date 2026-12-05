@@ -120,6 +120,22 @@ contract QVaultTest is Test {
         assertEq(address(factory.verifier()), address(verifier));
     }
 
+    /// @dev The CREATE2 salt binds the chain id, so one key never maps to the same vault address on
+    /// two chains even when the factory has the same address there.
+    function test_factorySaltBindsChainId() public {
+        bytes32 ps = keccak256("ps");
+        bytes32 rt = keccak256("rt");
+        address onThisChain = factory.predict(ps, rt);
+        bytes32 salt = keccak256(abi.encode(block.chainid, ps, rt));
+        bytes32 initCodeHash =
+            keccak256(abi.encodePacked(type(QVault).creationCode, abi.encode(address(verifier), ps, rt)));
+        assertEq(onThisChain, vm.computeCreate2Address(salt, initCodeHash, address(factory)));
+        vm.chainId(84532);
+        address onOtherChain = factory.predict(ps, rt);
+        assertTrue(onOtherChain != onThisChain, "same vault address on two chains");
+        assertEq(factory.create(ps, rt), onOtherChain);
+    }
+
     function test_factoryRejectsDuplicate() public {
         bytes32 ps = keccak256("ps");
         bytes32 rt = keccak256("rt");
@@ -524,5 +540,23 @@ contract QVaultTest is Test {
         vm.serializeString(root, "kind2", k2);
         string memory out = vm.serializeString(root, "kind3", k3);
         vm.writeJson(out, "./test/vectors/digest.json");
+    }
+
+    /// @notice Writes the CREATE2 vector consumed by chain/app/test/create2.test.mjs: the app computes
+    /// vault addresses locally from QVault's creation code (pinned in app/lib/create2-params.js,
+    /// rendered from this file by scripts/render-proof.mjs) and must match the factory's `predict`.
+    function test_exportCreate2Vector() public {
+        bytes32 ps = keccak256("create2 vector pubSeed");
+        bytes32 rt = keccak256("create2 vector root");
+        string memory root = "create2Vector";
+        vm.serializeUint(root, "chainId", block.chainid);
+        vm.serializeAddress(root, "factory", address(factory));
+        vm.serializeAddress(root, "verifier", address(verifier));
+        vm.serializeBytes32(root, "pubSeed", ps);
+        vm.serializeBytes32(root, "root", rt);
+        vm.serializeAddress(root, "vault", factory.predict(ps, rt));
+        vm.serializeBytes32(root, "creationCodeHash", keccak256(type(QVault).creationCode));
+        string memory out = vm.serializeBytes(root, "creationCode", type(QVault).creationCode);
+        vm.writeJson(out, "./test/vectors/create2.json");
     }
 }
