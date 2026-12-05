@@ -49,7 +49,8 @@ contract RejectingReceiverV2 {
     }
 }
 
-/// @notice QVaultV2: main-key path (kinds 0-6), recovery key, guardians and the 48-hour delay.
+/// @notice QVaultV2: main-key path (kinds 0-6, 10-11), recovery key, guardians, the 48-hour delay and the sentinel
+/// freeze.
 ///
 /// Signatures come from test/vectors/v2-fixtures.json (scripts/make-v2-fixtures.mjs), signed in JS for a vault at
 /// FIX_VAULT on chain FIX_CHAIN_ID. The vault is placed there with deployCodeTo and every contract a fixture's params
@@ -68,6 +69,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     uint8 constant SET_RECOVERY = 4;
     uint8 constant SET_GUARDIANS = 5;
     uint8 constant CANCEL_RECOVERY = 6;
+    uint8 constant SET_SENTINEL = 10;
+    uint8 constant UNFREEZE = 11;
     uint64 constant DELAY = 48 hours;
     uint8 constant SOURCE_RECOVERY_KEY = 1;
     uint8 constant SOURCE_GUARDIANS = 2;
@@ -93,6 +96,9 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     event GuardianApproved(address guardian, bytes32 newMainKeyHash);
     event GuardiansSet(address[3] guardians);
     event RecoverySet(bytes32 pubSeed, bytes32 root);
+    event SentinelSet(address sentinel);
+    event VaultFrozen(address by);
+    event Unfrozen();
 
     MlDsa65Verifier ml;
     WotsMerkleVerifier wots;
@@ -275,6 +281,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.guardianEpoch(), 0);
         assertEq(vault.RECOVERY_DELAY(), 48 hours);
         _assertNoPending();
+        assertEq(vault.sentinel(), address(0), "no sentinel by default");
+        assertFalse(vault.frozen(), "not frozen");
     }
 
     function test_constructorRejectsUnregisteredMainKey() public {
@@ -565,8 +573,9 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_unknownKindReverts() public {
         FixtureCase memory c = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
-        // Kinds 0-6 exist; anything above is unknown, checked before the key and the signature.
-        uint8[4] memory kinds = [uint8(7), 8, 128, 255];
+        // Kinds 0-6 and 10-11 exist; 7-9 (not yet defined) and anything above 11 are unknown, checked before the key
+        // and the signature.
+        uint8[7] memory kinds = [uint8(7), 8, 9, 12, 13, 128, 255];
         for (uint256 i; i < kinds.length; ++i) {
             vm.expectRevert(abi.encodeWithSelector(QVaultV2.UnknownKind.selector, kinds[i]));
             vault.execute(kinds[i], c.params, pkMain, c.sig);
@@ -1165,6 +1174,251 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.guardianEpoch(), 0);
     }
 
+    // ---------------------------------------------------------------- sentinel freeze (kinds 10-11)
+
+    /// @dev Installs FIX_S1 as the sentinel (nonce 0 -> 1) and has it freeze the vault.
+    function _setSentinelAndFreeze() internal {
+        _exec(_case("set_sentinel_n0", SET_SENTINEL, abi.encode(FIX_S1)));
+        vm.prank(FIX_S1);
+        vault.freeze();
+        assertTrue(vault.frozen(), "frozen");
+        assertEq(vault.nonce(), 1);
+    }
+
+    function _assertFreezeRefused(address who) internal {
+        vm.prank(who);
+        vm.expectRevert(QVaultV2.NotSentinel.selector);
+        vault.freeze();
+    }
+
+    function test_setSentinel() public {
+        FixtureCase memory c = _case("set_sentinel_n0", SET_SENTINEL, abi.encode(FIX_S1));
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit Executed(0, SET_SENTINEL);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit SentinelSet(FIX_S1);
+        _exec(c);
+        assertEq(vault.sentinel(), FIX_S1);
+        assertFalse(vault.frozen(), "setting a sentinel does not freeze");
+        assertEq(vault.nonce(), 1);
+        assertEq(vault.guardianEpoch(), 0, "SetSentinel does not touch recovery");
+    }
+
+    function test_sentinelFreezesIdempotently() public {
+        _exec(_case("set_sentinel_n0", SET_SENTINEL, abi.encode(FIX_S1)));
+        for (uint256 i; i < 2; ++i) {
+            // Freezing a frozen vault is fine: same state, event again.
+            vm.expectEmit(false, false, false, true, address(vault));
+            emit VaultFrozen(FIX_S1);
+            vm.prank(FIX_S1);
+            vault.freeze();
+            assertTrue(vault.frozen());
+        }
+        assertEq(vault.nonce(), 1, "freeze consumes no nonce");
+        assertEq(vault.mainKeyHash(), hMain);
+        assertEq(vault.sentinel(), FIX_S1);
+        assertEq(address(vault).balance, 10 ether);
+    }
+
+    function test_freezeByNonSentinelReverts() public {
+        _exec(_case("set_sentinel_n0", SET_SENTINEL, abi.encode(FIX_S1)));
+        address[6] memory others = [FIX_ALICE, G1, FIX_S2, address(vault), address(this), address(0)];
+        for (uint256 i; i < others.length; ++i) {
+            _assertFreezeRefused(others[i]);
+        }
+        assertFalse(vault.frozen());
+    }
+
+    function test_sentinelDisabledRefusesEveryCaller() public {
+        address[6] memory callers = [address(0), FIX_S1, FIX_ALICE, G1, address(vault), address(this)];
+        // No sentinel by default.
+        for (uint256 i; i < callers.length; ++i) {
+            _assertFreezeRefused(callers[i]);
+        }
+        // A sentinel that was set, then disabled with SetSentinel(0), can no longer freeze; nor can anyone else.
+        _exec(_case("set_sentinel_n0", SET_SENTINEL, abi.encode(FIX_S1)));
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit SentinelSet(address(0));
+        _exec(_case("set_sentinel_zero_n1", SET_SENTINEL, abi.encode(address(0))));
+        assertEq(vault.sentinel(), address(0));
+        for (uint256 i; i < callers.length; ++i) {
+            _assertFreezeRefused(callers[i]);
+        }
+        assertFalse(vault.frozen());
+    }
+
+    /// @dev Review focus: a frozen vault refuses every main-key spend (kinds 0, 1, 3), even validly signed, and
+    /// consumes no nonce. Unfreeze by the main key is the way out; spends then work again.
+    function test_frozenRefusesSpendsUntilUnfreeze() public {
+        MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
+        NoReturnERC20(FIX_NR_TOKEN).mint(address(vault), 100e18);
+        _setSentinelAndFreeze();
+
+        address[] memory tokens = new address[](2);
+        (tokens[0], tokens[1]) = (FIX_TOKEN, FIX_NR_TOKEN);
+        FixtureCase[3] memory spends = [
+            _case("frozen_eth_n1", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether)),
+            _case("frozen_erc20_n1", TRANSFER_ERC20, abi.encode(FIX_TOKEN, FIX_ALICE, 40e18)),
+            _case("frozen_migrate_n1", MIGRATE, abi.encode(FIX_NEW_VAULT, tokens))
+        ];
+        for (uint256 i; i < spends.length; ++i) {
+            vm.expectRevert(QVaultV2.Frozen.selector);
+            _exec(spends[i]);
+        }
+        assertEq(vault.nonce(), 1, "no nonce consumed");
+        assertEq(address(vault).balance, 10 ether);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 100e18);
+        assertEq(NoReturnERC20(FIX_NR_TOKEN).balanceOf(address(vault)), 100e18);
+        assertEq(FIX_ALICE.balance, 0);
+        assertEq(FIX_NEW_VAULT.balance, 0);
+
+        // Deposits still arrive while frozen.
+        vm.deal(FIX_ALICE, 1 ether);
+        vm.prank(FIX_ALICE);
+        (bool ok,) = address(vault).call{value: 1 ether}("");
+        assertTrue(ok);
+        assertEq(address(vault).balance, 11 ether);
+
+        // Only the main key unfreezes: another registered key with a valid signature is refused.
+        FixtureCase memory byNext = _case("unfreeze_by_next_n1", UNFREEZE, "");
+        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vault.execute(byNext.kind, byNext.params, pkNext, byNext.sig);
+
+        FixtureCase memory u = _case("unfreeze_n1", UNFREEZE, "");
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit Executed(1, UNFREEZE);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit Unfrozen();
+        _exec(u);
+        assertFalse(vault.frozen());
+        assertEq(vault.nonce(), 2);
+        assertEq(vault.sentinel(), FIX_S1, "Unfreeze keeps the sentinel");
+
+        // The spends refused while frozen were signed for nonce 1, now used: they stay dead.
+        for (uint256 i; i < spends.length; ++i) {
+            vm.expectRevert(QVaultV2.InvalidSignature.selector);
+            _exec(spends[i]);
+        }
+        // Spends at the current nonce work again.
+        uint256 snap = vm.snapshotState();
+        _exec(_case("eth_n2", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether)));
+        assertEq(FIX_ALICE.balance, 1 ether);
+        vm.revertToState(snap);
+        _exec(_case("erc20_n2", TRANSFER_ERC20, abi.encode(FIX_TOKEN, FIX_ALICE, 40e18)));
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 40e18);
+        assertEq(vault.nonce(), 3);
+    }
+
+    /// @dev Settings changes (kinds 2, 4, 5, 6, 10) still work while frozen, and none of them unfreezes.
+    function test_frozenAllowsSettings() public {
+        _setSentinelAndFreeze();
+        _propose(0, hThird); // so CancelRecovery (and the clearing kinds) have a proposal to clear
+        FixtureRecoveryKey memory r1 = _fixtureRecoveryKey("rec1");
+
+        string[5] memory names =
+            ["rotate_next_n1", "set_recovery_rec1_n1", "set_guardians_n1", "cancel_n1", "set_sentinel_s2_n1"];
+        uint8[5] memory kinds = [ROTATE_MAIN, SET_RECOVERY, SET_GUARDIANS, CANCEL_RECOVERY, SET_SENTINEL];
+        bytes[5] memory params = [
+            abi.encode(hNext),
+            abi.encode(r1.pubSeed, r1.root),
+            abi.encode(_guardians(G1, G2, G4)),
+            bytes(""),
+            abi.encode(FIX_S2)
+        ];
+        for (uint256 i; i < 5; ++i) {
+            uint256 snap = vm.snapshotState();
+            _exec(_case(names[i], kinds[i], params[i]));
+            assertEq(vault.nonce(), 2, names[i]);
+            assertTrue(vault.frozen(), string.concat(names[i], ": still frozen"));
+            if (i == 0) assertEq(vault.mainKeyHash(), hNext);
+            if (i == 1) assertEq(vault.recRoot(), r1.root);
+            if (i == 2) assertEq(vault.guardians(2), G4);
+            if (i == 4) assertEq(vault.sentinel(), FIX_S2);
+            if (i < 4) _assertNoPending(); // kinds 2, 4, 5, 6 clear the proposal as usual
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @dev Review focus: a stolen sentinel freezing a vault whose main key is lost must not lock the owner out.
+    /// Recovery proposes and finalizes while frozen, the vault stays frozen, and the NEW main key unfreezes it.
+    function test_recoveryWhileFrozenThenNewKeyUnfreezes() public {
+        _setSentinelAndFreeze();
+
+        // Guardians can propose while frozen too (checked, then rolled back).
+        uint256 snap = vm.snapshotState();
+        _approve(G1, hNext);
+        _approve(G2, hNext);
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_GUARDIANS);
+        vm.revertToState(snap);
+
+        _propose(0, hNext);
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
+        vm.warp(T0 + DELAY);
+        vm.prank(FIX_S1); // the sentinel freezing again does not block finalize
+        vault.freeze();
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hNext);
+        assertTrue(vault.frozen(), "finalize does not unfreeze");
+        assertEq(vault.nonce(), 1);
+
+        // The new key cannot spend while frozen either.
+        FixtureCase memory spend = _case("frozen_eth_by_next_n1", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether));
+        vm.expectRevert(QVaultV2.Frozen.selector);
+        _exec(spend);
+        // The old main key can no longer unfreeze; the new one can.
+        FixtureCase memory old = _case("unfreeze_n1", UNFREEZE, "");
+        vm.expectRevert(QVaultV2.WrongKey.selector);
+        _exec(old);
+        FixtureCase memory u = _case("unfreeze_by_next_n1", UNFREEZE, "");
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit Unfrozen();
+        _exec(u);
+        assertFalse(vault.frozen());
+        assertEq(vault.nonce(), 2);
+
+        _exec(_case("eth_by_next_n2", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether)));
+        assertEq(FIX_ALICE.balance, 1 ether);
+        assertEq(address(vault).balance, 9 ether);
+    }
+
+    /// @dev Replacing (or disabling) the sentinel while frozen keeps the vault frozen; only Unfreeze ends it.
+    function test_replaceSentinelWhileFrozenStaysFrozen() public {
+        _setSentinelAndFreeze();
+
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit SentinelSet(FIX_S2);
+        _exec(_case("set_sentinel_s2_n1", SET_SENTINEL, abi.encode(FIX_S2)));
+        assertEq(vault.sentinel(), FIX_S2);
+        assertTrue(vault.frozen(), "still frozen after replacing the sentinel");
+        _assertFreezeRefused(FIX_S1); // the replaced sentinel lost its power
+        vm.prank(FIX_S2);
+        vault.freeze();
+
+        FixtureCase memory spend = _case("eth_n2", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether));
+        vm.expectRevert(QVaultV2.Frozen.selector);
+        _exec(spend);
+
+        _exec(_case("set_sentinel_zero_n2", SET_SENTINEL, abi.encode(address(0))));
+        assertEq(vault.sentinel(), address(0));
+        assertTrue(vault.frozen(), "still frozen after disabling the sentinel");
+        _assertFreezeRefused(FIX_S2);
+
+        _exec(_case("unfreeze_n3", UNFREEZE, ""));
+        assertFalse(vault.frozen());
+        assertEq(vault.nonce(), 4);
+        assertEq(address(vault).balance, 10 ether);
+    }
+
+    /// @dev Unfreeze on a vault that is not frozen is a no-op action (nonce consumed, event emitted).
+    function test_unfreezeWhenNotFrozen() public {
+        FixtureCase memory c = _case("unfreeze_n0", UNFREEZE, "");
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit Unfrozen();
+        _exec(c);
+        assertFalse(vault.frozen());
+        assertEq(vault.nonce(), 1);
+    }
+
     // ---------------------------------------------------------------- reentrancy
 
     function test_reentrancyCannotReuseSignature() public {
@@ -1196,36 +1450,51 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         FixtureRecoveryKey memory r1 = _fixtureRecoveryKey("rec1");
         _propose(0, hThird); // CancelRecovery then has something to clear (no other kind depends on it)
 
-        string[7] memory names = [
+        string[9] memory names = [
             "eth_transfer",
             "erc20_transfer",
             "rotate_next",
             "migrate",
             "set_recovery_rec1_n0",
             "set_guardians_n0",
-            "cancel_n0"
+            "cancel_n0",
+            "set_sentinel_n0",
+            "unfreeze_n0"
         ];
-        string[7] memory labels = [
+        string[9] memory labels = [
             "TransferETH",
             "TransferERC20",
             "RotateMain",
             "Migrate_ETH_and_2_tokens",
             "SetRecovery",
             "SetGuardians",
-            "CancelRecovery_pending"
+            "CancelRecovery_pending",
+            "SetSentinel",
+            "Unfreeze_not_frozen"
         ];
-        bytes[7] memory params = [
+        bytes[9] memory params = [
             _ethParams(FIX_ALICE, 1.5 ether),
             abi.encode(FIX_TOKEN, FIX_ALICE, 40e18),
             abi.encode(hNext),
             abi.encode(FIX_NEW_VAULT, tokens),
             abi.encode(r1.pubSeed, r1.root),
             abi.encode(_guardians(G1, G2, G4)),
+            bytes(""),
+            abi.encode(FIX_S1),
             bytes("")
         ];
-        uint8[7] memory kinds =
-            [TRANSFER_ETH, TRANSFER_ERC20, ROTATE_MAIN, MIGRATE, SET_RECOVERY, SET_GUARDIANS, CANCEL_RECOVERY];
-        for (uint256 i; i < 7; ++i) {
+        uint8[9] memory kinds = [
+            TRANSFER_ETH,
+            TRANSFER_ERC20,
+            ROTATE_MAIN,
+            MIGRATE,
+            SET_RECOVERY,
+            SET_GUARDIANS,
+            CANCEL_RECOVERY,
+            SET_SENTINEL,
+            UNFREEZE
+        ];
+        for (uint256 i; i < 9; ++i) {
             FixtureCase memory c = _case(names[i], kinds[i], params[i]);
             uint256 snap = vm.snapshotState();
             bytes memory cd = abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig));
@@ -1235,6 +1504,18 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
             assertLt(_txGas(used, cd), TX_GAS_CAP, labels[i]);
             vm.revertToState(snap);
         }
+    }
+
+    /// @dev freeze (from the sentinel: GasMeter code placed at FIX_S1, which has no code) and Unfreeze of a frozen
+    /// vault under the EIP-7825 cap.
+    function test_gasFreezeFitsTxCap() public {
+        _exec(_case("set_sentinel_n0", SET_SENTINEL, abi.encode(FIX_S1)));
+        vm.etch(FIX_S1, address(meter).code);
+        _measure("Freeze", GasMeter(FIX_S1), abi.encodeCall(QVaultV2.freeze, ()));
+        assertTrue(vault.frozen());
+        FixtureCase memory u = _case("unfreeze_n1", UNFREEZE, "");
+        _measure("Unfreeze_frozen", meter, abi.encodeCall(QVaultV2.execute, (u.kind, u.params, pkMain, u.sig)));
+        assertFalse(vault.frozen());
     }
 
     /// @dev One recovery call run as a capped transaction would run it; asserts it succeeds and fits the cap.

@@ -31,6 +31,9 @@ abstract contract MlDsaFixtures {
     address internal constant FIX_G2 = address(0x6002);
     address internal constant FIX_G3 = address(0x6003);
     address internal constant FIX_G4 = address(0x6004);
+    /// @dev Sentinel addresses the SetSentinel fixtures name.
+    address internal constant FIX_S1 = address(0x5E01);
+    address internal constant FIX_S2 = address(0x5E02);
 
     struct FixtureCase {
         string key; // name of the signing key in .keys

@@ -116,18 +116,18 @@ Built from commit `3937bd1`. Anvil deploys from the default dev account are dete
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
 | ML-DSA `register` (once per main key) | 13,866,420 | 13,918,936 |
-| Factory V2 `create` (new vault) | 2,010,774 | 2,033,818 |
-| `execute` TransferETH | 3,739,991 | 3,846,339 |
-| `execute` TransferERC20 | 3,736,552 | 3,842,956 |
-| `execute` RotateMain | 3,744,841 | 3,851,229 |
-| `execute` Migrate (ETH + 2 tokens) | 3,809,064 | 3,915,652 |
-| `execute` SetRecovery | 3,787,530 | 3,894,418 |
-| `execute` SetGuardians | 3,743,909 | 3,850,229 |
-| `execute` CancelRecovery (one pending) | 3,739,883 | 3,845,915 |
-| `proposeRecovery` (recovery key) | 207,078 | 268,438 |
-| `approveRecovery` (first guardian) | 46,357 | 67,933 |
-| `approveRecovery` (second guardian, starts the wait) | 73,328 | 94,904 |
-| `finalizeRecovery` (after 48 h) | 52,388 | 73,452 |
+| Factory V2 `create` (new vault) | 2,184,562 | 2,207,606 |
+| `execute` TransferETH | 3,742,271 | 3,848,619 |
+| `execute` TransferERC20 | 3,738,849 | 3,845,253 |
+| `execute` RotateMain | 3,745,033 | 3,851,421 |
+| `execute` Migrate (ETH + 2 tokens) | 3,811,378 | 3,917,966 |
+| `execute` SetRecovery | 3,787,722 | 3,894,610 |
+| `execute` SetGuardians | 3,744,101 | 3,850,421 |
+| `execute` CancelRecovery (one pending) | 3,740,114 | 3,846,146 |
+| `proposeRecovery` (recovery key) | 207,100 | 268,460 |
+| `approveRecovery` (first guardian) | 46,379 | 67,955 |
+| `approveRecovery` (second guardian, starts the wait) | 73,350 | 94,926 |
+| `finalizeRecovery` (after 48 h) | 52,400 | 73,464 |
 
 Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*.txt`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of `QVaultV2` and `QVaultFactoryV2` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 `execute` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
 

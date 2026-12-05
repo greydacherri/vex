@@ -41,9 +41,15 @@ const G1 = '0x0000000000000000000000000000000000006001'; // guardians (ordinary 
 const G2 = '0x0000000000000000000000000000000000006002';
 const G3 = '0x0000000000000000000000000000000000006003';
 const G4 = '0x0000000000000000000000000000000000006004';
+const S1 = '0x0000000000000000000000000000000000005e01'; // sentinels (ordinary addresses, pranked in the tests)
+const S2 = '0x0000000000000000000000000000000000005e02';
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-const KIND = { TransferETH: 0, TransferERC20: 1, RotateMain: 2, Migrate: 3, SetRecovery: 4, SetGuardians: 5, CancelRecovery: 6 };
+// Kinds 7-9 are not defined yet: the vault refuses them as unknown.
+const KIND = {
+  TransferETH: 0, TransferERC20: 1, RotateMain: 2, Migrate: 3, SetRecovery: 4, SetGuardians: 5, CancelRecovery: 6,
+  SetSentinel: 10, Unfreeze: 11,
+};
 const ETHER = 10n ** 18n;
 
 // ── Minimal ABI encoding (static words + one dynamic address[]) ─────────────────────────────────
@@ -78,6 +84,8 @@ const P = {
     return concat(...g.map(address)); // address[3] is static: three words, no offset
   },
   CancelRecovery: () => Buffer.alloc(0),
+  SetSentinel: (s) => address(s),
+  Unfreeze: () => Buffer.alloc(0),
 };
 
 const ACTION_TAG = keccak_256(enc.encode('QVAULT_V2_ACTION'));
@@ -186,6 +194,26 @@ const CASES = {
   set_recovery_rec0_n1: { key: 'main', nonce: 1, kind: KIND.SetRecovery, params: P.SetRecovery(REC0.pubSeed, REC0.root) },
   set_recovery_zero_seed_n0: { key: 'main', nonce: 0, kind: KIND.SetRecovery, params: P.SetRecovery(Z32, REC1.root) },
   set_recovery_zero_root_n0: { key: 'main', nonce: 0, kind: KIND.SetRecovery, params: P.SetRecovery(REC1.pubSeed, Z32) },
+  // Sentinel and freeze (kinds 10-11). The tests install sentinel S1 at nonce 0 and freeze, so most cases are at n1.
+  set_sentinel_n0: { key: 'main', nonce: 0, kind: KIND.SetSentinel, params: P.SetSentinel(S1) },
+  set_sentinel_s2_n1: { key: 'main', nonce: 1, kind: KIND.SetSentinel, params: P.SetSentinel(S2) },
+  set_sentinel_zero_n1: { key: 'main', nonce: 1, kind: KIND.SetSentinel, params: P.SetSentinel(ZERO) },
+  set_sentinel_zero_n2: { key: 'main', nonce: 2, kind: KIND.SetSentinel, params: P.SetSentinel(ZERO) },
+  unfreeze_n0: { key: 'main', nonce: 0, kind: KIND.Unfreeze, params: P.Unfreeze() },
+  unfreeze_n1: { key: 'main', nonce: 1, kind: KIND.Unfreeze, params: P.Unfreeze() },
+  unfreeze_n3: { key: 'main', nonce: 3, kind: KIND.Unfreeze, params: P.Unfreeze() },
+  unfreeze_by_next_n1: { key: 'next', nonce: 1, kind: KIND.Unfreeze, params: P.Unfreeze() },
+  // Spends attempted while frozen (refused), and after Unfreeze (accepted).
+  frozen_eth_n1: { key: 'main', nonce: 1, kind: KIND.TransferETH, params: P.TransferETH(ALICE, ETHER) },
+  frozen_erc20_n1: { key: 'main', nonce: 1, kind: KIND.TransferERC20, params: P.TransferERC20(TOKEN, ALICE, 40n * ETHER) },
+  frozen_migrate_n1: { key: 'main', nonce: 1, kind: KIND.Migrate, params: P.Migrate(NEW_VAULT, [TOKEN, NR_TOKEN]) },
+  frozen_eth_by_next_n1: { key: 'next', nonce: 1, kind: KIND.TransferETH, params: P.TransferETH(ALICE, ETHER) },
+  eth_n2: { key: 'main', nonce: 2, kind: KIND.TransferETH, params: P.TransferETH(ALICE, ETHER) },
+  erc20_n2: { key: 'main', nonce: 2, kind: KIND.TransferERC20, params: P.TransferERC20(TOKEN, ALICE, 40n * ETHER) },
+  eth_by_next_n2: { key: 'next', nonce: 2, kind: KIND.TransferETH, params: P.TransferETH(ALICE, ETHER) },
+  // Settings changes while frozen (accepted; kinds 4 and 6 at n1 are set_recovery_rec1_n1 and cancel_n1).
+  rotate_next_n1: { key: 'main', nonce: 1, kind: KIND.RotateMain, params: P.RotateMain(KEYS.next.pkHash) },
+  set_guardians_n1: { key: 'main', nonce: 1, kind: KIND.SetGuardians, params: P.SetGuardians([G1, G2, G4]) },
 };
 
 // ── Recovery digests computed from the formula (checked against vault.recoveryDigest) ─────────────

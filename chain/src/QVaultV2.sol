@@ -27,10 +27,19 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///                                              recovery (*)
 ///   6 CancelRecovery()  (params = empty bytes)  clears recovery (*); always emits RecoveryCancelled (hash 0 when
 ///                                              nothing was pending)
+///   7-9  not defined (refused as UnknownKind)
+///   10 SetSentinel(address sentinel)           address(0) disables; does not change `frozen`
+///   11 Unfreeze()  (params = empty bytes)       clears `frozen` (also when not frozen); the only way out of a freeze
 /// (*) clears recovery: deletes the pending proposal, if any (emitting RecoveryCancelled), and bumps `guardianEpoch`
 ///     so every outstanding guardian approval stops counting. Replacing a leaked recovery key, a guardian set or the
 ///     main key thus also kills whatever proposal it may have made, in the same transaction.
 /// Anyone may submit a signed action (relayers welcome): the signature binds every field.
+///
+/// SENTINEL. An ordinary (not post-quantum) address set by the main key that can only call freeze(). While `frozen`,
+/// execute refuses the spending kinds 0, 1 and 3 with Frozen (no nonce consumed); every other kind, the recovery and
+/// guardian functions and finalizeRecovery keep working, so a stolen sentinel can freeze but never move funds, and
+/// if the main key is lost the recovered main key can still Unfreeze. Replacing or disabling the sentinel does not
+/// unfreeze; only Unfreeze (kind 11) does.
 ///
 /// RECOVERY. A proposal names a new main key hash (registered, non-zero, not the current main key) and becomes
 /// final from `eta = proposal time + RECOVERY_DELAY` on; until finalizeRecovery lands, the main key can cancel it.
@@ -58,8 +67,10 @@ contract QVaultV2 {
     uint8 internal constant SET_RECOVERY = 4;
     uint8 internal constant SET_GUARDIANS = 5;
     uint8 internal constant CANCEL_RECOVERY = 6;
-    /// @dev Highest kind `execute` accepts.
-    uint8 internal constant MAX_KIND = CANCEL_RECOVERY;
+    uint8 internal constant SET_SENTINEL = 10;
+    uint8 internal constant UNFREEZE = 11;
+    /// @dev Highest kind `execute` accepts. Kinds 7-9 (between CANCEL_RECOVERY and SET_SENTINEL) are not defined.
+    uint8 internal constant MAX_KIND = UNFREEZE;
 
     /// @notice Delay between a recovery proposal and the earliest finalize.
     uint256 public constant RECOVERY_DELAY = 48 hours;
@@ -112,6 +123,10 @@ contract QVaultV2 {
     mapping(uint256 => mapping(bytes32 => uint256)) public approvals;
     /// @notice The pending recovery proposal (eta == 0: none).
     PendingRecovery public pending;
+    /// @notice The address allowed to call freeze(); address(0) disables it. Set by the main key (SetSentinel).
+    address public sentinel;
+    /// @notice While true, main-key spends (TransferETH, TransferERC20, Migrate) revert Frozen. Cleared only by Unfreeze.
+    bool public frozen;
 
     event Executed(uint256 indexed nonce, uint8 kind);
     event MainKeyRotated(bytes32 newMainKeyHash);
@@ -122,6 +137,9 @@ contract QVaultV2 {
     event GuardianApproved(address guardian, bytes32 newMainKeyHash);
     event GuardiansSet(address[3] guardians);
     event RecoverySet(bytes32 pubSeed, bytes32 root);
+    event SentinelSet(address sentinel);
+    event VaultFrozen(address by);
+    event Unfrozen();
 
     error InvalidSignature();
     error WrongKey();
@@ -138,6 +156,8 @@ contract QVaultV2 {
     error TooEarly();
     error NotGuardian();
     error AlreadyApproved();
+    error Frozen();
+    error NotSentinel();
 
     constructor(
         IMlDsa65Verifier ml,
@@ -183,7 +203,9 @@ contract QVaultV2 {
     /// @notice Execute one action signed by the main key. `pk` is the main public key (keccak256(pk) must equal
     /// `mainKeyHash`). Reverts as a whole on any failure (no nonce is consumed by a reverted call).
     function execute(uint8 kind, bytes calldata params, bytes calldata pk, bytes calldata sig) external {
-        if (kind > MAX_KIND) revert UnknownKind(kind);
+        if (kind > MAX_KIND || (kind > CANCEL_RECOVERY && kind < SET_SENTINEL)) revert UnknownKind(kind);
+        // A frozen vault refuses every spend up front, whoever signed it (`frozen` is public state).
+        if ((kind == TRANSFER_ETH || kind == TRANSFER_ERC20 || kind == MIGRATE) && frozen) revert Frozen();
 
         // 1. Checks: the presented key is the main key, and it signed this action at this nonce.
         if (keccak256(pk) != mainKeyHash) revert WrongKey();
@@ -196,7 +218,7 @@ contract QVaultV2 {
         nonce = n + 1;
         emit Executed(n, kind);
 
-        // 3. Action (external calls last; kinds 2 and 4-6 make none besides the verifier view).
+        // 3. Action (external calls last; kinds 2, 4-6, 10 and 11 make none besides the verifier view).
         if (kind == TRANSFER_ETH) {
             (address to, uint256 amount) = abi.decode(params, (address, uint256));
             _sendETH(to, amount);
@@ -229,12 +251,30 @@ contract QVaultV2 {
             guardians = g;
             emit GuardiansSet(g);
             _clearRecovery(); // approvals and proposals of the old set no longer count
-        } else {
-            // CANCEL_RECOVERY (kind <= MAX_KIND was checked above)
+        } else if (kind == CANCEL_RECOVERY) {
             bytes32 h = pending.newMainKeyHash;
             bool had = _clearRecovery(); // approvals given before the cancel no longer count
             if (!had) emit RecoveryCancelled(h); // always emitted for an explicit cancel (hash 0: nothing pending)
+        } else if (kind == SET_SENTINEL) {
+            address s = abi.decode(params, (address));
+            sentinel = s; // `frozen` is left as it is: replacing the sentinel does not unfreeze
+            emit SentinelSet(s);
+        } else {
+            // UNFREEZE (the kind checks above leave nothing else)
+            frozen = false;
+            emit Unfrozen();
         }
+    }
+
+    // ------------------------------------------------------------------ sentinel
+
+    /// @notice Freeze the vault: main-key spends revert Frozen until the main key signs Unfreeze. Sentinel only
+    /// (always refused while the sentinel is disabled); freezing a frozen vault is allowed. Moves no funds.
+    function freeze() external {
+        address s = sentinel;
+        if (s == address(0) || msg.sender != s) revert NotSentinel();
+        frozen = true;
+        emit VaultFrozen(msg.sender);
     }
 
     // ------------------------------------------------------------------ recovery
