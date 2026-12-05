@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://rpc.testnet.chain.robinhood.com https://sepolia.base.org http://127.0.0.1:8545 https://mempool.space; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://rpc.testnet.chain.robinhood.com https://sepolia.base.org http://127.0.0.1:8545 https://ethereum-rpc.publicnode.com https://mainnet.base.org https://rpc.mainnet.chain.robinhood.com https://mempool.space; script-src 'self'">
 <meta name="referrer" content="no-referrer">
 <title>QVAULT Chain</title>
 <link rel="stylesheet" href="app.css">
@@ -33,6 +33,7 @@
     <a href="#withdraw" data-screen="withdraw" class="needs-vault">Withdraw</a>
     <a href="#rotate" data-screen="rotate" class="needs-vault">Rotate key</a>
     <a href="#migrate" data-screen="migrate" class="needs-vault">Migrate</a>
+    <a href="#scan" data-screen="scan">Scan</a>
   </nav>
 
   <section id="vaultbar" class="box vaultbar" hidden></section>
@@ -43,6 +44,7 @@
   <section class="screen" id="screen-withdraw" hidden></section>
   <section class="screen" id="screen-rotate" hidden></section>
   <section class="screen" id="screen-migrate" hidden></section>
+  <section class="screen" id="screen-scan" hidden></section>
 </main>
 
 <footer class="wrap foot">

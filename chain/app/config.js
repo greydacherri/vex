@@ -27,3 +27,12 @@ export const CHAINS = {
 };
 
 export const DEFAULT_CHAIN = 46630;
+
+// Read-only mainnet RPCs for the Scan tab (eth_getTransactionCount only). Never offered as chains to
+// transact on. Keep their origins in the CSP connect-src in index.html (test/config.test.mjs checks it).
+// Robinhood Chain mainnet (chain ID 4663) URL per https://docs.robinhood.com/chain/connecting
+export const SCAN_RPCS = [
+  { name: 'Ethereum', url: 'https://ethereum-rpc.publicnode.com' },
+  { name: 'Base', url: 'https://mainnet.base.org' },
+  { name: 'Robinhood Chain', url: 'https://rpc.mainnet.chain.robinhood.com' },
+];
