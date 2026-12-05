@@ -1,13 +1,17 @@
 // Open vault: paste/upload a QK1 kit + password, validate, derive, compare with the vault on-chain.
 import { openKit, KitFormatError, KitPasswordError } from '../lib/kit.js';
-import { validateKit, hexToBytes, bytesToHex } from '../lib/signer.js';
+import { validateKit, kitRole, hexToBytes, bytesToHex } from '../lib/signer.js';
+import { readVaultV2 } from '../lib/vault-v2.js';
+import { shortHash, sourceLabel } from '../lib/v2view.js';
+import { v2Session, vaultVersion, v2Ready } from './core-v2.js';
+import { finishCreateV2 } from './create-v2.js';
 import { readVault, hasCode, isKeyUsed } from '../lib/vault.js';
 import { state, emit, h, chain, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker, deployVault, waitClick, STALE_KIT, isStaleKit } from './core.js';
 
 export function renderOpen(root, ctx) {
   const c = chain();
   root.append(h('h2', { text: 'Open a vault' }),
-    h('p', { class: 'lead', text: `Load your key kit for ${c.name}. It is decrypted only in this page.` }));
+    h('p', { class: 'lead', text: `Load your key kit for ${c.name}: the main-key kit for a V2 vault, or the key kit of a stage-1 vault. The vault type is read on-chain. The kit is decrypted only in this page.` }));
   if (!c.factory) root.append(h('div', { class: 'note warn', text: `Not deployed yet on ${c.name}. Pick another network.` }));
 
   const s = stepBox('KIT', 'Key kit and password');
@@ -53,7 +57,19 @@ async function open(text, password, s, bar, root) {
     if (e instanceof KitFormatError) throw new Error('This is not a valid QK1 key kit (truncated or altered?).');
     throw e;
   }
-  validateKit(kit, { chainId, version: 1 }); // the stage-1 screen: V2 main and recovery kits are refused here
+  // The vault's version is read on-chain; the kit must be the matching kind (validateKit names both on a mismatch).
+  const role = kitRole(kit);
+  if (role === 'recovery') {
+    throw new Error('This is a V2 recovery-key kit. It cannot spend: open the vault with its MAIN-key kit, or use this kit on the Recovery tab.');
+  }
+  validateKit(kit, role === 'main' ? { chainId, version: 2, role: 'main' } : { chainId, version: 1 });
+  s.status('info', 'Reading the vault…');
+  const version = await vaultVersion(kit.vault);
+  if (version === 2 || (version === 0 && role === 'main')) {
+    validateKit(kit, { chainId, version: 2, role: 'main' });
+    return openV2(kit, text, password, s, root, version === 0);
+  }
+  validateKit(kit, { chainId, version: 1 });
 
   s.status('info', 'Deriving the key…');
   bar.el.hidden = false;
@@ -89,4 +105,25 @@ async function open(text, password, s, bar, root) {
   if (retired) s.status('bad', retired);
   else if (isStaleKit(kit, st.highestUsed)) s.status('bad', STALE_KIT(st.highestUsed, kit.nextLeaf));
   else s.status('ok', 'Vault opened.');
+}
+
+/** Open a V2 vault with its main kit (finishing an interrupted create first if no contract is there yet). */
+async function openV2(kit, text, password, s, root, notDeployed) {
+  const chainId = state.chainId;
+  if (!v2Ready()) throw new Error(`V2 vaults are not deployed on ${chain().name}.`);
+  const sess = v2Session(kit, password, text.trim());
+  if (notDeployed) {
+    s.status('warn', 'Vault not created yet. See below.');
+    await finishCreateV2(root, kit, sess.main);
+  }
+  if (state.chainId !== chainId) throw new Error('Network changed while opening.');
+  const st = await readVaultV2(rpcUrl(), kit.vault);
+  if (sess.main.hash !== st.mainKeyHash) {
+    sess.retired = `This main kit (key ${shortHash(sess.main.hash)}) is not the vault's current main key (${shortHash(st.mainKeyHash)}): it was rotated or replaced by a recovery. It can no longer sign. Open the newest main kit.`;
+  }
+  state.session = sess;
+  emit();
+  if (sess.retired) s.status('bad', sess.retired);
+  else if (st.pending.eta !== 0n) s.status('warn', `V2 vault opened. A recovery proposal by ${sourceLabel(st.pending.source)} is pending: see the banner.`);
+  else s.status('ok', 'V2 vault opened.');
 }

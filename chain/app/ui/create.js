@@ -6,11 +6,31 @@ import {
   state, emit, h, chain, net, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker,
   saveKitStep, kitFilename, passwordPair, deployVault, waitClick,
 } from './core.js';
+import { LABEL, v2Ready } from './core-v2.js';
+import { renderCreateV2 } from './create-v2.js';
 
+/** Create: a V2 vault by default (where deployed); the stage-1 vault stays available. */
 export function renderCreate(root, ctx) {
+  root.append(h('h2', { text: 'Create a vault' }));
+  const v2 = h('button', { class: 'pill sm', type: 'button', text: 'V2 vault (recommended)' });
+  const v1 = h('button', { class: 'pill ghost sm', type: 'button', text: 'Stage-1 vault' });
+  const body = h('div');
+  root.append(h('div', { class: 'btns' }, v2, v1),
+    h('p', { class: 'mono-l', text: `V2: post-quantum main key (ML-DSA-65) + offline recovery key + optional guardians. ${LABEL}. Stage-1: one hash-based key with 1024 one-time uses, no recovery.` }), body);
+  const pick = (isV2) => {
+    v2.className = `pill sm${isV2 ? '' : ' ghost'}`;
+    v1.className = `pill sm${isV2 ? ' ghost' : ''}`;
+    body.replaceChildren();
+    if (isV2) renderCreateV2(body, ctx); else renderCreateV1(body, ctx);
+  };
+  v2.addEventListener('click', () => pick(true));
+  v1.addEventListener('click', () => pick(false));
+  pick(v2Ready());
+}
+
+function renderCreateV1(root, ctx) {
   const c = chain();
-  root.append(h('h2', { text: 'Create a vault' }),
-    h('p', { class: 'lead', text: 'A new random key is made in this browser. You get an encrypted key kit file: it is the only way to spend from the vault. Lose it or its password and the funds are gone.' }));
+  root.append(h('p', { class: 'lead', text: 'A new random key is made in this browser. You get an encrypted key kit file: it is the only way to spend from the vault. Lose it or its password and the funds are gone.' }));
   if (!c.factory) { root.append(h('div', { class: 'note warn', text: `Not deployed yet on ${c.name}. Pick another network to create a vault.` })); return; }
   flow(root, ctx).catch((e) => root.append(h('div', { class: 'note bad', text: errText(e) })));
 }

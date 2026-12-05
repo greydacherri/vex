@@ -2,6 +2,7 @@
 import { parseUnits, formatUnits, checkRecipient, parseAddress, isZeroAddress, sameAddress } from '../lib/units.js';
 import { tokenInfo, getBalance } from '../lib/vault.js';
 import { state, h, chain, rpcUrl, cs, errText, stepBox, sendAndWait, runAction, LOW_LEAVES } from './core.js';
+import { isV2, runActionV2 } from './core-v2.js';
 
 export function renderDeposit(root, ctx) {
   const s = state.session;
@@ -46,11 +47,15 @@ export function renderDeposit(root, ctx) {
 export function renderWithdraw(root, ctx) {
   const s = state.session;
   const c = chain();
+  const v2 = isV2(s);
   root.append(h('h2', { text: 'Withdraw' }),
-    h('p', { class: 'lead', text: 'Each withdrawal spends one one-time leaf of your key. Your wallet only pays the gas; the vault checks the signature.' }));
+    h('p', { class: 'lead', text: v2
+      ? 'Each withdrawal is signed by your ML-DSA-65 main key. Your wallet only pays the gas; the vault checks the signature.'
+      : 'Each withdrawal spends one one-time leaf of your key. Your wallet only pays the gas; the vault checks the signature.' }));
   if (s.retired) { root.append(h('div', { class: 'note bad', text: s.retired })); return; }
   const i = s.info;
-  if (i) {
+  if (i && v2) root.append(h('p', { class: 'mono-l', text: `Vault balance ${formatUnits(i.balance)} ${c.currency}` }));
+  if (i && !v2) {
     root.append(h('p', { class: 'mono-l', text: `Leaves left: ${i.left} of 1024 · vault balance ${formatUnits(i.balance)} ${c.currency}` }));
     if (i.left <= LOW_LEAVES) {
       root.append(h('div', { class: 'note warn' }, `Only ${i.left} leaves left. Leaf 1023 is reserved for rotation. `,
@@ -122,7 +127,7 @@ export function renderWithdraw(root, ctx) {
       ];
       const kind = isToken() ? 1 : 0;
       const fields = isToken() ? { token: a.address, to: recipient, amount } : { to: recipient, amount };
-      const receipt = await runAction(flowEl, { kind, fields, rows });
+      const receipt = await (v2 ? runActionV2 : runAction)(flowEl, { kind, fields, rows });
       if (receipt) {
         await ctx.refreshVault();
         flowEl.prepend(h('div', { class: 'note ok', text: `Sent ${formatUnits(amount, a.decimals)} ${a.symbol} to ${recipient}.` }));

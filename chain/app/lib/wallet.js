@@ -48,11 +48,12 @@ export async function switchChain(chainId) {
 }
 
 /** Make sure the wallet is on `chainId`, then send. Returns the tx hash. */
-export async function sendTransaction(chainId, { from, to, data, value }) {
+export async function sendTransaction(chainId, { from, to, data, value, gas }) {
   if ((await walletChainId()) !== Number(chainId)) await switchChain(chainId);
   const tx = { from, to };
   if (data) tx.data = data;
   if (value) tx.value = '0x' + BigInt(value).toString(16);
+  if (gas) tx.gas = gas; // explicit limit (register(pk) needs ~13.9M; wallets often under-estimate)
   return provider().request({ method: 'eth_sendTransaction', params: [tx] });
 }
 

@@ -22,8 +22,8 @@
 </header>
 
 <main class="wrap">
-  <p class="tagline">A vault whose spending key uses hash-based one-time signatures, designed to resist quantum attacks on ECDSA. Each spend uses a one-time key; the key stays in this page.</p>
-  <p class="testnet">Testnet only. Unaudited. Do not deposit real funds.</p>
+  <p class="tagline">A vault whose keys are designed to resist quantum attacks on ECDSA. V2 vaults have a post-quantum main key (ML-DSA-65), an offline hash-based recovery key and optional guardians; stage-1 vaults use hash-based one-time signatures. Keys stay in this page.</p>
+  <p class="testnet">experimental · not audited · testnet only. Do not deposit real funds.</p>
   <div id="chainNote" class="note warn" hidden></div>
 
   <nav class="tabs" id="tabs">
@@ -31,12 +31,16 @@
     <a href="#open" data-screen="open">Open vault</a>
     <a href="#deposit" data-screen="deposit" class="needs-vault">Deposit</a>
     <a href="#withdraw" data-screen="withdraw" class="needs-vault">Withdraw</a>
-    <a href="#rotate" data-screen="rotate" class="needs-vault">Rotate key</a>
+    <a href="#rotate" data-screen="rotate" class="needs-vault needs-v1">Rotate key</a>
+    <a href="#settings" data-screen="settings" class="needs-vault needs-v2" hidden>Settings</a>
     <a href="#migrate" data-screen="migrate" class="needs-vault">Migrate</a>
+    <a href="#recovery" data-screen="recovery">Recovery</a>
+    <a href="#guardian" data-screen="guardian">Guardian</a>
     <a href="#scan" data-screen="scan">Scan</a>
     <a href="#docs" data-screen="docs">Docs</a>
   </nav>
 
+  <section id="recbanner" class="box recbanner" role="alert" hidden></section>
   <section id="vaultbar" class="box vaultbar" hidden></section>
 
   <section class="screen" id="screen-create" hidden></section>
@@ -45,6 +49,10 @@
   <section class="screen" id="screen-withdraw" hidden></section>
   <section class="screen" id="screen-rotate" hidden></section>
   <section class="screen" id="screen-migrate" hidden></section>
+  <section class="screen" id="screen-settings" hidden></section>
+  <section class="screen" id="screen-cancel" hidden></section>
+  <section class="screen" id="screen-recovery" hidden></section>
+  <section class="screen" id="screen-guardian" hidden></section>
   <section class="screen" id="screen-scan" hidden></section>
   <section class="screen" id="screen-docs" hidden></section>
 </main>

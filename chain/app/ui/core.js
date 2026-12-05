@@ -156,9 +156,10 @@ export async function sendAndWait(tx, s) {
  * confirm -> sign (digest checked against the vault, signature self-verified) -> re-seal and
  * save the kit with the leaf marked revealed -> simulate -> broadcast through the wallet.
  * `rows` is a list of [label, value] shown for confirmation. `extendKit` may add fields to the
- * updated kit before it is sealed (e.g. migratedTo). Resolves with the receipt, or null if cancelled.
+ * updated kit before it is sealed (e.g. migratedTo). `beforeSend` (async, may throw) runs right before each broadcast
+ * attempt, after the session checks. Resolves with the receipt, or null if cancelled.
  */
-export async function runAction(parent, { kind, fields, rows, extendKit }) {
+export async function runAction(parent, { kind, fields, rows, extendKit, beforeSend }) {
   const sess = state.session;
   const c = chain();
   // 1. explicit confirmation
@@ -234,6 +235,7 @@ export async function runAction(parent, { kind, fields, rows, extendKit }) {
       }
       const from = await ensureAccount();
       const tx = { to: sess.kit.vault, data: p.calldata };
+      if (beforeSend) { b.status('info', 'Re-checking…'); await beforeSend(); }
       b.status('info', 'Simulating…');
       await simulate(c.rpc, { from, ...tx });
       const { hash, receipt } = await sendAndWait(tx, b);

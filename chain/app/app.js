@@ -12,12 +12,21 @@ import { renderDeposit, renderWithdraw } from './ui/funds.js';
 import { renderRotate, renderMigrate } from './ui/keys.js';
 import { renderScan } from './ui/scan.js';
 import { renderDocs } from './ui/docs.js';
+import { isV2, readV2Info, pendingStatus, LABEL } from './ui/core-v2.js';
+import { renderSettings, renderCancel } from './ui/settings.js';
+import { renderRecovery } from './ui/recovery.js';
+import { renderGuardian } from './ui/guardian.js';
+import { renderMigrateV2 } from './ui/migrate-v2.js';
+import { shortHash, sourceLabel, guardiansEnabled } from './lib/v2view.js';
 
 const SCREENS = {
   create: renderCreate, open: renderOpen, deposit: renderDeposit,
-  withdraw: renderWithdraw, rotate: renderRotate, migrate: renderMigrate, scan: renderScan,
-  docs: renderDocs,
+  withdraw: renderWithdraw, rotate: renderRotate, scan: renderScan, docs: renderDocs,
+  migrate: (root, ctx) => (isV2() ? renderMigrateV2 : renderMigrate)(root, ctx),
+  settings: renderSettings, cancel: renderCancel, recovery: renderRecovery, guardian: renderGuardian,
 };
+/** Screens that work without an open vault. */
+const OPEN_SCREENS = ['create', 'open', 'scan', 'docs', 'recovery', 'guardian'];
 const $ = (id) => document.getElementById(id);
 
 // ----------------------------------------------------------------- vault status
@@ -26,6 +35,11 @@ const $ = (id) => document.getElementById(id);
 export async function refreshVault() {
   const s = state.session;
   if (!s) return;
+  if (isV2(s)) { // V2: re-read everything, including any pending recovery (shown in the banner)
+    const info = await readV2Info(s.kit.vault);
+    if (state.session === s) { s.info = info; emit(); }
+    return;
+  }
   const url = rpcUrl();
   const [st, bal] = await Promise.all([readVault(url, s.kit.vault), getBalance(url, s.kit.vault)]);
   let next = null;
@@ -47,7 +61,7 @@ function renderVaultbar() {
   bar.hidden = !s;
   if (!s) return;
   const i = s.info;
-  const kv = (k, v, wide) => h('div', { class: `kv${wide ? ' wide' : ''}` }, h('span', { class: 'mono-l', text: k }), h('b', {}, v));
+  if (isV2(s)) { renderVaultbarV2(bar, s); return; }
   const close = h('button', { class: 'pill ghost sm', type: 'button', text: 'Close vault', onclick: () => { state.session = null; emit(); location.hash = '#open'; } });
   const refresh = h('button', { class: 'pill ghost sm', type: 'button', text: 'Refresh', onclick: () => refreshVault().catch((e) => alertBar(errText(e))) });
   bar.replaceChildren(
@@ -68,6 +82,49 @@ function renderVaultbar() {
   bar.append(h('div', { class: 'actions' }, refresh, close));
 }
 
+const kv = (k, v, wide) => h('div', { class: `kv${wide ? ' wide' : ''}` }, h('span', { class: 'mono-l', text: k }), h('b', {}, v));
+const barButtons = () => h('div', { class: 'actions' },
+  h('button', { class: 'pill ghost sm', type: 'button', text: 'Refresh', onclick: () => refreshVault().catch((e) => alertBar(errText(e))) }),
+  h('button', { class: 'pill ghost sm', type: 'button', text: 'Close vault', onclick: () => { state.session = null; emit(); location.hash = '#open'; } }));
+
+function renderVaultbarV2(bar, s) {
+  const i = s.info;
+  bar.replaceChildren(
+    kv('V2 vault', explorerLink('address', cs(s.kit.vault)), true),
+    kv('Balance', i ? `${formatUnits(i.balance)} ${chain().currency}` : '…'),
+    kv('Main key (ML-DSA-65)', shortHash(s.main.hash)),
+    kv('Guardians', i ? (guardiansEnabled(i.guardians) ? '3 (ordinary wallets)' : 'none') : '…'),
+    kv('Recovery leaves used', i ? `${i.recHighestUsed + 1} / 1024` : '…'),
+    kv('Nonce', i ? String(i.nonce) : '…'),
+    h('div', { class: 'kv wide' }, h('span', { class: 'mono-l', text: LABEL })),
+  );
+  bar.classList.toggle('hot', !s.retired);
+  if (s.retired) bar.append(h('div', { class: 'kv wide' }, h('div', { class: 'note bad', text: s.retired })));
+  bar.append(barButtons());
+}
+
+/** Pending-recovery banner: shown on every screen while the open V2 vault has pending.eta != 0. */
+function renderBanner() {
+  const el = $('recbanner');
+  const s = state.session;
+  const st = isV2(s) ? pendingStatus(s.info) : { pending: false };
+  el.hidden = !st.pending;
+  if (!st.pending) { el.replaceChildren(); return; }
+  const p = s.info.pending;
+  const cancel = h('button', { class: 'pill sm', type: 'button', text: 'Cancel recovery', onclick: () => { location.hash = '#cancel'; } });
+  el.replaceChildren(
+    h('h3', { text: 'Recovery pending: someone proposed a new main key for this vault' }),
+    h('dl', {},
+      h('dt', { text: 'New main key' }), h('dd', { class: 'mono', text: shortHash(p.newMainKeyHash) }),
+      h('dt', { text: 'Proposed by' }), h('dd', { text: sourceLabel(p.source) }),
+      h('dt', { text: 'Status' }), h('dd', { text: st.text })),
+    h('p', { text: st.ready
+      ? 'The 48-hour delay is over: anyone can now finalize it, and then your current main key stops working. If you did not start this, cancel it now.'
+      : 'If you did not start this, cancel it with your main key before the time runs out. After that, anyone can finalize it and your current main key stops working.' }),
+    s.retired ? h('p', { class: 'mono-l', text: 'This kit is not the current main key, so it cannot cancel.' }) : h('div', { class: 'btns' }, cancel),
+  );
+}
+
 function alertBar(text) {
   $('vaultbar').append(h('div', { class: 'kv wide' }, h('div', { class: 'note bad', text })));
 }
@@ -82,6 +139,8 @@ function renderHeader() {
   const btn = $('connect');
   btn.textContent = state.account ? short(state.account) : 'Connect wallet';
   for (const a of document.querySelectorAll('#tabs a.needs-vault')) a.classList.toggle('disabled', !state.session);
+  for (const a of document.querySelectorAll('#tabs a.needs-v1')) a.hidden = isV2();
+  for (const a of document.querySelectorAll('#tabs a.needs-v2')) a.hidden = !isV2();
 }
 
 function setupHeader() {
@@ -125,7 +184,9 @@ let current = null;
 function route(force = false) {
   let name = location.hash.slice(1) || 'create';
   if (!SCREENS[name]) name = 'create';
-  if (!state.session && !['create', 'open', 'scan', 'docs'].includes(name)) name = 'open';
+  if (!state.session && !OPEN_SCREENS.includes(name)) name = 'open';
+  if (isV2() && name === 'rotate') name = 'settings';
+  if (state.session && !isV2() && (name === 'settings' || name === 'cancel')) name = 'rotate';
   if (name === current && !force) return;
   current = name;
   for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('active', a.dataset.screen === name);
@@ -133,14 +194,25 @@ function route(force = false) {
   const sec = $(`screen-${name}`);
   sec.replaceChildren();
   SCREENS[name](sec, { refreshVault, go: (n) => { location.hash = `#${n}`; route(true); } });
+  if (isV2()) refreshVault().catch((e) => alertBar(errText(e))); // every V2 screen starts from fresh vault state
 }
 
 state.listeners.add(renderHeader);
 state.listeners.add(renderVaultbar);
+state.listeners.add(renderBanner);
 let hadSession = false;
 state.listeners.add(() => { // re-route when a vault is opened or closed
   if (!!state.session !== hadSession) { hadSession = !!state.session; if (!state.session) route(true); }
 });
+
+// V2: keep the banner's countdown current, and re-read the vault every minute.
+let ticks = 0;
+setInterval(() => {
+  if (!isV2()) return;
+  ticks += 1;
+  if (ticks % 4 === 0) refreshVault().catch(() => {});
+  else if (pendingStatus(state.session.info).pending) renderBanner();
+}, 15000);
 
 setupHeader();
 window.addEventListener('hashchange', () => route());

@@ -8,6 +8,9 @@ import {
   state, emit, h, chain, net, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker,
   saveKitStep, kitFilename, passwordPair, deployVault, runAction, waitClick,
 } from './core.js';
+import { readVaultV2 } from '../lib/vault-v2.js';
+import { LABEL, v2Ready, v2Session } from './core-v2.js';
+import { newV2Vault, deployV2 } from './create-v2.js';
 
 /** Steps shared by both: generate + derive a fresh key, then seal and save its kit. */
 async function newKeyAndKit(root, { vaultFor, title }) {
@@ -85,7 +88,7 @@ export function renderRotate(root, ctx) {
   })().catch((e) => root.append(h('div', { class: 'note bad', text: errText(e) })));
 }
 
-function parseTokens(text, vault) {
+export function parseTokens(text, vault) {
   const list = text.split(/[\s,]+/).filter(Boolean).map((t) => parseAddress(t, 'Token address'));
   const seen = new Set();
   for (const t of list) {
@@ -98,7 +101,7 @@ function parseTokens(text, vault) {
 
 export function renderMigrate(root, ctx) {
   root.append(h('h2', { text: 'Migrate' }),
-    h('p', { class: 'lead', text: 'Move all ETH and the listed tokens to a brand-new vault with a fresh key. Uses one leaf of the current key.' }));
+    h('p', { class: 'lead', text: 'Move all ETH and the listed tokens to a brand-new vault with fresh keys. Uses one leaf of the current key.' }));
   if (refuseIfRetired(root)) return;
   const old = state.session;
   const s0 = stepBox('TOKENS', 'Tokens to move', 'ERC-20 contract addresses, one per line. ETH always moves. Tokens not listed stay behind.');
@@ -120,26 +123,41 @@ export function renderMigrate(root, ctx) {
     ta.disabled = true; next.disabled = true;
     s0.box.classList.add('done');
 
-    const fresh = await newKeyAndKit(root, {
-      title: 'Generate the new vault key',
-      vaultFor: async (key) => {
-        const v = await predictVault(rpcUrl(), net(), key.pubSeed, key.root);
-        if (await hasCode(rpcUrl(), v)) throw new Error('A vault already exists for this key. Reload and retry.');
-        return v;
-      },
-    });
-    const newVault = fresh.kit.vault;
-
-    const d = stepBox('DEPLOY', 'Deploy the new vault', `Address ${newVault}`);
-    const dep = h('button', { class: 'pill', type: 'button', text: 'Deploy new vault' });
-    d.body.append(h('div', { class: 'btns' }, dep));
-    root.append(d.box);
-    for (;;) {
-      await waitClick(dep);
-      dep.disabled = true;
-      try { await deployVault(newVault, fresh.key, d); break; } catch (e) { d.status('bad', errText(e)); dep.disabled = false; }
+    // Destination: a new V2 vault (default where deployed) or a new stage-1 vault. Either way the new kit(s) are
+    // saved and the new vault deployed before the stage-1 key signs.
+    const toV2 = await chooseDestination(root);
+    let fresh; let newVault; let beforeSend;
+    if (toV2) {
+      const v = await newV2Vault(root, { what: 'new V2 vault' });
+      await deployV2(root, v);
+      newVault = v.vault;
+      fresh = v2Session(v.mainKit, v.mainPassword, v.mainText);
+      beforeSend = async () => { // the target must still be a V2 vault holding the new main key
+        const st = await readVaultV2(rpcUrl(), newVault);
+        if (st.mainKeyHash !== v.main.hash.toLowerCase()) throw new Error('The new vault no longer holds the new main key. Not sending.');
+        if (st.pending.eta !== 0n) throw new Error('A recovery proposal is pending on the new vault. Not sending; cancel it first.');
+      };
+    } else {
+      fresh = await newKeyAndKit(root, {
+        title: 'Generate the new vault key',
+        vaultFor: async (key) => {
+          const v = await predictVault(rpcUrl(), net(), key.pubSeed, key.root);
+          if (await hasCode(rpcUrl(), v)) throw new Error('A vault already exists for this key. Reload and retry.');
+          return v;
+        },
+      });
+      newVault = fresh.kit.vault;
+      const d = stepBox('DEPLOY', 'Deploy the new vault', `Address ${newVault}`);
+      const dep = h('button', { class: 'pill', type: 'button', text: 'Deploy new vault' });
+      d.body.append(h('div', { class: 'btns' }, dep));
+      root.append(d.box);
+      for (;;) {
+        await waitClick(dep);
+        dep.disabled = true;
+        try { await deployVault(newVault, fresh.key, d); break; } catch (e) { d.status('bad', errText(e)); dep.disabled = false; }
+      }
+      d.status('ok', 'New vault deployed and holds the new key.');
     }
-    d.status('ok', 'New vault deployed and holds the new key.');
 
     const eth = await getBalance(rpcUrl(), old.kit.vault);
     const receipt = await runAction(root, {
@@ -151,6 +169,7 @@ export function renderMigrate(root, ctx) {
         ['Tokens', infos.length ? infos.map((t, i) => `${formatUnits(t.balance, t.decimals)} ${t.symbol} (${tokens[i]})`).join(', ') : 'none'],
       ],
       extendKit: (k) => ({ ...k, migratedTo: newVault }),
+      beforeSend,
     });
     if (!receipt) return;
     old.retired = `Migrated to ${newVault}. This kit is retired.`;
@@ -163,4 +182,21 @@ export function renderMigrate(root, ctx) {
     await ctx.refreshVault();
     ctx.go('deposit');
   })().catch((e) => root.append(h('div', { class: 'note bad', text: errText(e) })));
+}
+
+/** "Create a V2 vault and move everything there" (default where V2 is deployed) or a new stage-1 vault. */
+async function chooseDestination(root) {
+  if (!v2Ready()) return false;
+  const s = stepBox('DESTINATION', 'Where to move', 'A V2 vault has a post-quantum main key (ML-DSA-65, no leaf limit) and a separate recovery key. V2 is ' + LABEL + '.');
+  const v2 = h('input', { type: 'radio', name: 'dest', checked: true });
+  const v1 = h('input', { type: 'radio', name: 'dest' });
+  const go = h('button', { class: 'pill', type: 'button', text: 'Continue' });
+  s.body.append(h('div', { class: 'radio' }, h('label', {}, v2, 'Create a V2 vault and move everything there'), h('label', {}, v1, 'A new stage-1 vault')),
+    h('div', { class: 'btns' }, go));
+  s.box.classList.add('hot');
+  root.append(s.box);
+  await waitClick(go);
+  for (const el of s.body.querySelectorAll('input,button')) el.disabled = true;
+  s.box.classList.replace('hot', 'done');
+  return v2.checked;
 }

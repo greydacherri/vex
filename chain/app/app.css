@@ -72,6 +72,12 @@ code, .mono { font: 13px/1.5 var(--mono); word-break: break-all; }
 .vaultbar .kv.wide { grid-column: 1 / -1; }
 .vaultbar .actions { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
 
+/* pending-recovery banner (V2) */
+.recbanner { --c: var(--bad); border-color: rgba(240, 113, 90, .6); background: rgba(240, 113, 90, .07); }
+.recbanner h3 { color: var(--bad); margin-top: 0; }
+.recbanner dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 8px 0; }
+.recbanner dd { margin: 0; word-break: break-all; }
+
 /* forms */
 label { display: block; margin: 16px 0 6px; }
 input[type=text], input[type=password], textarea, select {

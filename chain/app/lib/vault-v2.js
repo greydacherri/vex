@@ -209,3 +209,16 @@ export async function prepareRecovery({ url, chainId, kit, key, newMainKeyHash }
     kitAfter: markRevealed(kit, leaf, digestHex),
   };
 }
+
+// ----------------------------------------------------------------- reads for the screens
+
+/** approvals(guardianEpoch, newMainKeyHash): bitmask, bit i = guardians[i] approved in that epoch. */
+export async function readApprovals(url, vault, guardianEpoch, newMainKeyHash, block = 'latest') {
+  return toBig(await call(url, vault, sel('approvals(uint256,bytes32)') + word(guardianEpoch) + b32Hex(newMainKeyHash).slice(2), block));
+}
+
+/** Timestamp (seconds, BigInt) of `block` (a number in hex, or 'latest'). */
+export async function blockTimestamp(url, block = 'latest') {
+  const b = await rpc(url, 'eth_getBlockByNumber', [block, false]);
+  return BigInt(b.timestamp);
+}
