@@ -47,6 +47,27 @@ export function formatUnits(v, decimals = 18) {
   return (neg ? '-' : '') + int + (frac ? '.' + frac : '');
 }
 
+/** The most decimals a token can have and still allow 1 whole unit within uint256 (10^77 < 2^256 < 10^78). */
+export const MAX_DECIMALS = 77;
+
+/**
+ * The answer of an ERC-20 decimals() eth_call -> an integer 0..77, or null (unknown: refuse rather than guess).
+ * Only an exact 32-byte word counts: empty data ('0x', e.g. no code or an empty fallback), short or long data, and
+ * values above 77 are unknown. Never read an empty answer as 0 decimals.
+ */
+export function parseDecimals(hex) {
+  if (typeof hex !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(hex)) return null;
+  const v = BigInt(hex);
+  return v <= BigInt(MAX_DECIMALS) ? Number(v) : null;
+}
+
+/** A token amount for display: formatted with its decimals, or base units with a note when the decimals are unknown. */
+export function formatTokenAmount(v, decimals, symbol = '') {
+  const sym = symbol ? ` ${symbol}` : '';
+  if (!Number.isInteger(decimals)) return `${BigInt(v)} base units${sym} (unknown decimals)`;
+  return `${formatUnits(v, decimals)}${sym}`;
+}
+
 /** Recipient guard for withdrawals: valid address, not zero, not the vault itself. */
 export function checkRecipient(to, vault) {
   const a = parseAddress(to, 'Recipient');

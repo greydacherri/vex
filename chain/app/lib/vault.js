@@ -5,6 +5,7 @@ import { rpc, RpcError } from './rpc.js';
 import { encodeParams, encodeExecute, actionDigest } from './abi.js';
 import { nextLeaf, findRetryLeaf, signAction, markRevealed, highestUsedLeaf, bytesToHex, hexToBytes } from './signer.js';
 import { computeVaultAddress } from './create2.js';
+import { parseDecimals } from './units.js';
 
 const enc = new TextEncoder();
 const sel = (sig) => bytesToHex(keccak_256(enc.encode(sig)).slice(0, 4));
@@ -158,16 +159,21 @@ function decodeString(h) {
   return new TextDecoder().decode(hexToBytes('0x' + s.slice(128, 128 + len * 2)));
 }
 
+/**
+ * { decimals, symbol, balance } of an ERC-20 for `holder`. decimals is null when decimals() reverts or does not answer
+ * exactly one 32-byte word with a value 0..77 (an empty '0x' answer is NOT 0 decimals): callers must then refuse to
+ * parse amounts and show base units.
+ */
 export async function tokenInfo(url, token, holder) {
   if (!(await hasCode(url, token))) throw new Error('That token address has no contract on this chain.');
-  const [dec, sym, bal] = await Promise.all([
-    call(url, token, sel('decimals()')),
+  const [decimals, sym, bal] = await Promise.all([
+    call(url, token, sel('decimals()')).then(parseDecimals, () => null),
     call(url, token, sel('symbol()')).catch(() => '0x'),
     call(url, token, sel('balanceOf(address)') + addrWord(holder)),
   ]);
   let symbol = '?';
   try { symbol = decodeString(sym).replace(/[^\x20-\x7e]/g, '').slice(0, 12) || '?'; } catch { /* keep '?' */ }
-  return { decimals: Number(toBig(dec)), symbol, balance: toBig(bal) };
+  return { decimals, symbol, balance: toBig(bal) };
 }
 
 // ----------------------------------------------------------------- the signing pipeline

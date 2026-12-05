@@ -3,7 +3,7 @@
 // checked at signing time AND again right before the broadcast (Migrate does not clear a pending proposal).
 import { KIND_V2 } from '../lib/abi.js';
 import { getBalance, tokenInfo } from '../lib/vault.js';
-import { formatUnits } from '../lib/units.js';
+import { formatUnits, formatTokenAmount } from '../lib/units.js';
 import { state, emit, h, chain, rpcUrl, errText, stepBox, waitClick } from './core.js';
 import { LABEL, v2Session, readV2Info, pendingStatus, runActionV2, noPendingRecovery } from './core-v2.js';
 import { newV2Vault, deployV2 } from './create-v2.js';
@@ -47,7 +47,7 @@ export function renderMigrateV2(root, ctx) {
       rows: [
         ['Move everything to', v.vault],
         [chain().currency, `${formatUnits(eth)} (all)`],
-        ['Tokens', infos.length ? infos.map((t, i) => `${formatUnits(t.balance, t.decimals)} ${t.symbol} (${tokens[i]})`).join(', ') : 'none'],
+        ['Tokens', infos.length ? infos.map((t, i) => `${formatTokenAmount(t.balance, t.decimals, t.symbol)} (${tokens[i]})`).join(', ') : 'none'],
       ],
       beforeSend: () => noPendingRecovery(old.kit.vault),
     });

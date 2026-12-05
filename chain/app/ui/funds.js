@@ -1,5 +1,5 @@
 // Deposit (address + copy + optional send from wallet) and Withdraw (ETH or ERC-20).
-import { parseUnits, formatUnits, checkRecipient, parseAddress, isZeroAddress, sameAddress } from '../lib/units.js';
+import { parseUnits, formatUnits, checkRecipient, parseAddress, isZeroAddress, sameAddress, formatTokenAmount } from '../lib/units.js';
 import { tokenInfo, getBalance } from '../lib/vault.js';
 import { state, h, chain, rpcUrl, cs, errText, stepBox, sendAndWait, runAction, LOW_LEAVES } from './core.js';
 import { isV2, runActionV2 } from './core-v2.js';
@@ -94,14 +94,20 @@ export function renderWithdraw(root, ctx) {
     if (isZeroAddress(addr) || sameAddress(addr, s.kit.vault)) throw new Error('That is not a token contract.');
     const t = await tokenInfo(rpcUrl(), addr, s.kit.vault);
     tok = { address: addr, ...t };
-    tokInfo.textContent = `${t.symbol} · ${t.decimals} decimals · vault holds ${formatUnits(t.balance, t.decimals)}`;
+    tokInfo.textContent = t.decimals === null
+      ? `${t.symbol} · unknown decimals (decimals() gave no valid answer) · vault holds ${formatTokenAmount(t.balance, null)}. This app cannot send it safely.`
+      : `${t.symbol} · ${t.decimals} decimals · vault holds ${formatUnits(t.balance, t.decimals)}`;
     return tok;
   }
   token.addEventListener('change', () => loadToken().catch((e) => { tokInfo.textContent = errText(e); }));
 
   async function asset() {
     if (!isToken()) return { decimals: 18, symbol: c.currency, balance: await getBalance(rpcUrl(), s.kit.vault) };
-    return tok && sameAddress(tok.address, token.value.trim()) ? tok : loadToken();
+    const t = tok && sameAddress(tok.address, token.value.trim()) ? tok : await loadToken();
+    if (t.decimals === null) {
+      throw new Error('The decimals of this token are unknown (its decimals() reverted or gave no valid answer), so an amount cannot be read safely. Not sending.');
+    }
+    return t;
   }
 
   max.addEventListener('click', async () => {

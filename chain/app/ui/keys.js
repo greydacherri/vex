@@ -3,7 +3,7 @@
 import { sealKit, openKit } from '../lib/kit.js';
 import { freshKit, newSeed, bytesToHex } from '../lib/signer.js';
 import { isKeyUsed, predictVault, hasCode, getBalance, tokenInfo } from '../lib/vault.js';
-import { parseAddress, isZeroAddress, sameAddress, formatUnits } from '../lib/units.js';
+import { parseAddress, isZeroAddress, sameAddress, formatUnits, formatTokenAmount } from '../lib/units.js';
 import {
   state, emit, h, chain, net, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker,
   saveKitStep, kitFilename, passwordPair, deployVault, runAction, waitClick,
@@ -166,7 +166,7 @@ export function renderMigrate(root, ctx) {
       rows: [
         ['Move everything to', newVault],
         [chain().currency, `${formatUnits(eth)} (all)`],
-        ['Tokens', infos.length ? infos.map((t, i) => `${formatUnits(t.balance, t.decimals)} ${t.symbol} (${tokens[i]})`).join(', ') : 'none'],
+        ['Tokens', infos.length ? infos.map((t, i) => `${formatTokenAmount(t.balance, t.decimals, t.symbol)} (${tokens[i]})`).join(', ') : 'none'],
       ],
       extendKit: (k) => ({ ...k, migratedTo: newVault }),
       beforeSend,

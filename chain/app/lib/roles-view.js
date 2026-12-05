@@ -1,6 +1,6 @@
 // Pure helpers for the daily key / agent / sentinel screens: which roles a wallet holds, agent expiry status,
 // amounts with token decimals, and the main-key forms (limits, recipients, expiry). No DOM, no network.
-import { parseAddress, parseUnits, formatUnits, isZeroAddress } from './units.js';
+import { parseAddress, parseUnits, formatUnits, isZeroAddress, parseDecimals, MAX_DECIMALS, formatTokenAmount } from './units.js';
 import { formatDuration } from './v2view.js';
 import { AGENT_SPEND_MARGIN, MAX_DAILY_TOKENS, MAX_RECIPIENTS, DAY, ETH } from './roles-v2.js';
 
@@ -38,8 +38,7 @@ export const ethMeta = (currency = 'ETH') => ({ token: ETH, decimals: 18, symbol
 
 /** A base-unit amount with the token's decimals and symbol; base units when the decimals are unknown. */
 export function fmtAmount(v, meta) {
-  if (!meta || !Number.isInteger(meta.decimals)) return `${BigInt(v)} (base units)`;
-  return `${formatUnits(v, meta.decimals)} ${meta.symbol}`;
+  return formatTokenAmount(v, meta ? meta.decimals : null, meta && Number.isInteger(meta.decimals) ? meta.symbol : '');
 }
 
 /** The label of a token: "ETH" or "SYM (0x…)". */
@@ -53,19 +52,7 @@ export const maxSpendable = (remaining, balance) => (BigInt(remaining) < BigInt(
 
 /** Largest uint256: no amount, limit or balance can exceed it. */
 export const MAX_UINT256 = (1n << 256n) - 1n;
-/** The most decimals a token can have and still allow 1 whole unit within uint256 (10^77 < 2^256 < 10^78). */
-export const MAX_DECIMALS = 77;
-
-/**
- * The answer of an ERC-20 decimals() eth_call -> an integer 0..77, or null (unknown: refuse rather than guess).
- * Only an exact 32-byte word counts: empty data ('0x', e.g. a contract with an empty fallback), short or long data,
- * and values above 77 are unknown.
- */
-export function parseDecimals(hex) {
-  if (typeof hex !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(hex)) return null;
-  const v = BigInt(hex);
-  return v <= BigInt(MAX_DECIMALS) ? Number(v) : null;
-}
+export { parseDecimals, MAX_DECIMALS }; // defined in units.js (vault.js tokenInfo uses it too)
 
 /** Read decimals with `callDecimals()` (resolves to the raw eth_call answer); a revert or bad answer gives null. */
 export async function readTokenDecimals(callDecimals) {

@@ -55,8 +55,8 @@ test('fmtAmount / tokenLabel: token decimals and symbol; base units when the dec
   assert.equal(fmtAmount(E / 20n, ethMeta('ETH')), '0.05 ETH');
   assert.equal(fmtAmount(1_500_000n, USDC), '1.5 USDC');
   assert.equal(fmtAmount(0n, USDC), '0 USDC');
-  assert.equal(fmtAmount(123n, { token: TOK, decimals: null, symbol: '?' }), '123 (base units)');
-  assert.equal(fmtAmount(7n, undefined), '7 (base units)');
+  assert.equal(fmtAmount(123n, { token: TOK, decimals: null, symbol: '?' }), '123 base units (unknown decimals)');
+  assert.equal(fmtAmount(7n, undefined), '7 base units (unknown decimals)');
   assert.equal(tokenLabel(ethMeta('ETH')), 'ETH');
   assert.equal(tokenLabel(USDC), `USDC (${TOK})`);
   assert.equal(tokenLabel(undefined), '?');
