@@ -1,10 +1,10 @@
 // Shared pieces of the daily key / agent / sentinel screens: reading a vault's roles with a clear "not a Vex V2 vault"
 // message, token metadata (decimals, symbol), a token picker, and the role tables. Text only via textContent (h()).
-import { tokenInfo } from '../lib/vault.js';
+import { tokenInfo, call, hasCode } from '../lib/vault.js';
 import { readRolesV2 } from '../lib/roles-v2.js';
 import { parseAddress, isZeroAddress, sameAddress } from '../lib/units.js';
 import { chainNow, formatDuration } from '../lib/v2view.js';
-import { ethMeta, fmtAmount, tokenLabel, agentExpiry, notV2Message } from '../lib/roles-view.js';
+import { ethMeta, fmtAmount, tokenLabel, agentExpiry, notV2Message, readTokenDecimals } from '../lib/roles-view.js';
 import { state, h, chain, rpcUrl, cs, errText } from './core.js';
 import { vaultVersion } from './core-v2.js';
 
@@ -39,18 +39,30 @@ export async function loadRoles(input) {
 
 const metaCache = new Map();
 
+const SEL_DECIMALS = '0x313ce567'; // decimals()
+
+/** Decimals (exact 32-byte answer, 0..77, else null) and symbol of a token contract. */
+async function readMeta(t) {
+  const url = rpcUrl();
+  if (!(await hasCode(url, t))) return { token: t, symbol: '?', decimals: null, error: 'there is no contract at that address on this network' };
+  const decimals = await readTokenDecimals(() => call(url, t, SEL_DECIMALS));
+  if (decimals === null) return { token: t, symbol: '?', decimals: null, error: 'its decimals() did not return a valid value (one 32-byte word, 0 to 77)' };
+  const symbol = await tokenInfo(url, t, t).then((i) => i.symbol, () => '?');
+  return { token: t, symbol, decimals };
+}
+
 /**
  * { token, decimals, symbol } of `token` on the selected network (ETH = the chain's currency). Cached per chain.
- * A token whose decimals cannot be read gets decimals: null (amounts are then shown in base units).
+ * A token whose decimals cannot be read exactly gets decimals: null (amounts are then shown in base units, and the
+ * token picker refuses it): refuse rather than guess.
  */
 export function tokenMeta(token) {
   const t = String(token).toLowerCase();
   if (isZeroAddress(t)) return Promise.resolve(ethMeta(chain().currency));
   const key = `${state.chainId}:${t}`;
   if (!metaCache.has(key)) {
-    metaCache.set(key, tokenInfo(rpcUrl(), t, t).then(({ decimals, symbol }) => ({
-      token: t, symbol, decimals: Number.isInteger(decimals) && decimals <= 77 ? decimals : null,
-    })).catch((e) => { metaCache.delete(key); return { token: t, symbol: '?', decimals: null, error: errText(e) }; }));
+    metaCache.set(key, readMeta(t).then((m) => { if (m.decimals === null) metaCache.delete(key); return m; })
+      .catch((e) => { metaCache.delete(key); return { token: t, symbol: '?', decimals: null, error: errText(e) }; }));
   }
   return metaCache.get(key);
 }

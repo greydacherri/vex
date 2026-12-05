@@ -57,7 +57,8 @@ export const ROLE_NOTICE = Object.freeze({
   daily: 'A stolen daily key can spend up to its daily limits until the main key replaces or disables it.',
   agent: 'A stolen agent key can spend up to its daily limit, only in its token and only to its listed recipients, '
     + 'until it expires or the main key revokes it.',
-  sentinel: 'A stolen sentinel can freeze the vault but cannot move funds; the main key (or a finished recovery) unfreezes it.',
+  sentinel: 'A stolen sentinel can freeze the vault but cannot move funds. Only the main key can unfreeze it; if the main key '
+    + 'is lost, a finished recovery gives a new main key, which can then sign Unfreeze.',
 });
 
 /** A role transaction the vault would refuse. `code` is the contract's error name (or BadAmount / InsufficientBalance). */

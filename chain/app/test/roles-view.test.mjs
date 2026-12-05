@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   detectRoles, agentExpiry, ethMeta, fmtAmount, tokenLabel, maxSpendable, parseTokenAmount, dailyLimitFields,
-  parseRecipients, expiryFrom, notV2Message,
+  parseRecipients, expiryFrom, notV2Message, parseDecimals, readTokenDecimals, MAX_UINT256,
 } from '../lib/roles-view.js';
 import { ETH, DAY, AGENT_SPEND_MARGIN } from '../lib/roles-v2.js';
 import { toChecksumAddress } from '../lib/units.js';
@@ -113,4 +113,35 @@ test('notV2Message: no contract and stage-1 vaults get a plain "not a Vex V2 vau
   assert.match(notV2Message(0, VAULT, 'Local (anvil)'), /no contract at .* on Local \(anvil\): not a Vex V2 vault/);
   assert.match(notV2Message(1, VAULT, 'X'), /stage-1 Vex vault, not a Vex V2 vault/);
   assert.equal(notV2Message(2, VAULT, 'X'), null);
+});
+
+test('parseDecimals: only an exact 32-byte word with a value 0..77; everything else is unknown (null)', () => {
+  const word = (v) => '0x' + BigInt(v).toString(16).padStart(64, '0');
+  assert.equal(parseDecimals(word(18)), 18);
+  assert.equal(parseDecimals(word(6)), 6);
+  assert.equal(parseDecimals(word(0)), 0); // a real 0-decimals token answers a full word
+  assert.equal(parseDecimals(word(77)), 77);
+  assert.equal(parseDecimals(word(78)), null);
+  assert.equal(parseDecimals(word(2n ** 255n)), null);
+  assert.equal(parseDecimals('0x'), null); // empty answer (no code, or an empty fallback): not "0 decimals"
+  assert.equal(parseDecimals('0x12'), null); // short
+  assert.equal(parseDecimals(word(18) + '00'.repeat(32)), null); // more than one word
+  assert.equal(parseDecimals('0x' + 'zz'.repeat(32)), null);
+  assert.equal(parseDecimals(undefined), null);
+});
+
+test('readTokenDecimals: a revert or a bad answer is unknown (null), a valid word is its value', async () => {
+  assert.equal(await readTokenDecimals(async () => '0x' + '0'.repeat(62) + '12'), 18);
+  assert.equal(await readTokenDecimals(async () => { throw new Error('execution reverted'); }), null);
+  assert.equal(await readTokenDecimals(async () => '0x'), null);
+  assert.equal(await readTokenDecimals(async () => '0x' + 'ff'.repeat(32)), null);
+});
+
+test('parseTokenAmount: an amount above uint256 gets a plain "too large" message, not an encoder TypeError', () => {
+  const m77 = { token: TOK, decimals: 77, symbol: 'BIG' };
+  assert.equal(parseTokenAmount('1', m77), 10n ** 77n);
+  assert.throws(() => parseTokenAmount('10', m77), /too large.*uint256/);
+  assert.throws(() => parseTokenAmount(MAX_UINT256.toString() + '0', { token: TOK, decimals: 0, symbol: 'Z' }), /too large/);
+  assert.equal(parseTokenAmount(MAX_UINT256.toString(), { token: TOK, decimals: 0, symbol: 'Z' }), MAX_UINT256);
+  assert.throws(() => parseTokenAmount('1', { token: TOK, decimals: 78, symbol: 'X' }), /decimals are unknown/);
 });

@@ -51,12 +51,38 @@ export function tokenLabel(meta) {
 /** The most a role can spend now: min(remaining today, vault balance). */
 export const maxSpendable = (remaining, balance) => (BigInt(remaining) < BigInt(balance) ? BigInt(remaining) : BigInt(balance));
 
-/** Decimal amount typed by a person -> base units with the token's decimals; refuses zero and unknown decimals. */
+/** Largest uint256: no amount, limit or balance can exceed it. */
+export const MAX_UINT256 = (1n << 256n) - 1n;
+/** The most decimals a token can have and still allow 1 whole unit within uint256 (10^77 < 2^256 < 10^78). */
+export const MAX_DECIMALS = 77;
+
+/**
+ * The answer of an ERC-20 decimals() eth_call -> an integer 0..77, or null (unknown: refuse rather than guess).
+ * Only an exact 32-byte word counts: empty data ('0x', e.g. a contract with an empty fallback), short or long data,
+ * and values above 77 are unknown.
+ */
+export function parseDecimals(hex) {
+  if (typeof hex !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(hex)) return null;
+  const v = BigInt(hex);
+  return v <= BigInt(MAX_DECIMALS) ? Number(v) : null;
+}
+
+/** Read decimals with `callDecimals()` (resolves to the raw eth_call answer); a revert or bad answer gives null. */
+export async function readTokenDecimals(callDecimals) {
+  let hex;
+  try { hex = await callDecimals(); } catch { return null; }
+  return parseDecimals(hex);
+}
+
+/** Decimal amount typed by a person -> base units with the token's decimals; refuses zero, > uint256, unknown decimals. */
 export function parseTokenAmount(input, meta, what = 'Amount') {
-  if (!meta || !Number.isInteger(meta.decimals)) throw new Error(`${what}: the token's decimals are unknown, so the amount cannot be read safely.`);
+  if (!meta || !Number.isInteger(meta.decimals) || meta.decimals < 0 || meta.decimals > MAX_DECIMALS) {
+    throw new Error(`${what}: the token's decimals are unknown, so the amount cannot be read safely.`);
+  }
   let v;
   try { v = parseUnits(input, meta.decimals); } catch (e) { throw new Error(`${what}: ${e.message}`); }
   if (v === 0n) throw new Error(`${what} must be more than zero.`);
+  if (v > MAX_UINT256) throw new Error(`${what} is too large: it does not fit in a uint256 (at most ${formatUnits(MAX_UINT256, meta.decimals)}).`);
   return v;
 }
 
