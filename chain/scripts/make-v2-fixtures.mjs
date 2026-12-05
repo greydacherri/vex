@@ -1,12 +1,22 @@
-// Generates chain/test/vectors/v2-fixtures.json: ML-DSA-65 keys and signatures for the exact action digests that
-// chain/test/QVaultV2.t.sol produces. Solidity cannot sign ML-DSA and the tests do not use ffi, so the signatures are
-// precomputed here. Every case is computed independently of the contract, from the formula in the plan:
+// Generates chain/test/vectors/v2-fixtures.json (QVaultV2.t.sol) and chain/test/vectors/v2-invariant-fixtures.json
+// (QVaultV2.invariant.t.sol): ML-DSA-65 keys and signatures for the exact action digests those tests produce.
+// Solidity cannot sign ML-DSA and the tests do not use ffi, so the signatures are precomputed here. Every case is
+// computed independently of the contract, from the formula in the plan:
 //
 //   digest = keccak256(abi.encode(keccak256("QVAULT_V2_ACTION"), chainId, vault, nonce, uint8 kind, keccak256(params)))
 //
 // with params = abi.encode of the kind's fields. The tests deploy the vault at VAULT on chain CHAIN_ID and assert
 // vault.digest(kind, params) == the case digest (and the Solidity-built params == the case params) before using a
 // signature, so any drift between this file and the contract fails loudly.
+//
+// Recovery keys (WOTS+ Merkle, stage 1) are signed in Solidity with test/utils/SparseWotsTree.sol. SetRecovery params
+// must name their (pubSeed, root), so RECOVERY_KEYS rebuilds those sparse trees here (same placeholder leaves, same
+// hashing as app/lib/wots.js) and the tests assert that the Solidity tree has the same key. RECOVERY_DIGESTS are
+// recovery digests computed here from the formula
+//
+//   keccak256(abi.encode(keccak256("QVAULT_V2_RECOVERY"), chainId, vault, recoveryNonce, newMainKeyHash))
+//
+// which the tests compare with vault.recoveryDigest(...).
 //
 // Signing is deterministic (app/lib/mldsa.js: pure ML-DSA-65, empty context), so the output is reproducible byte
 // for byte. Usage: node chain/scripts/make-v2-fixtures.mjs
@@ -27,6 +37,11 @@ const REENTER = '0x7100000000000000000000000000000000000005'; // re-entering rec
 const REJECT = '0x7100000000000000000000000000000000000006'; // receiver that reverts
 const ALICE = '0x00000000000000000000000000000000000a11ce';
 const NOCODE = '0x000000000000000000000000000000000000beef';
+const G1 = '0x0000000000000000000000000000000000006001'; // guardians (ordinary addresses, pranked in the tests)
+const G2 = '0x0000000000000000000000000000000000006002';
+const G3 = '0x0000000000000000000000000000000000006003';
+const G4 = '0x0000000000000000000000000000000000006004';
+const ZERO = '0x0000000000000000000000000000000000000000';
 
 const KIND = { TransferETH: 0, TransferERC20: 1, RotateMain: 2, Migrate: 3, SetRecovery: 4, SetGuardians: 5, CancelRecovery: 6 };
 const ETHER = 10n ** 18n;
@@ -57,22 +72,82 @@ const P = {
   TransferERC20: (token, to, amount) => concat(address(token), address(to), uint(amount)),
   RotateMain: (h) => bytes32(h),
   Migrate: (newVault, tokens) => encAddrAddrArray(newVault, tokens),
+  SetRecovery: (pubSeed, root) => concat(bytes32(pubSeed), bytes32(root)),
+  SetGuardians: (g) => {
+    if (g.length !== 3) throw new Error('SetGuardians takes exactly three addresses');
+    return concat(...g.map(address)); // address[3] is static: three words, no offset
+  },
+  CancelRecovery: () => Buffer.alloc(0),
 };
 
 const ACTION_TAG = keccak_256(enc.encode('QVAULT_V2_ACTION'));
 const actionDigest = (nonce, kind, params) =>
   Buffer.from(keccak_256(concat(ACTION_TAG, uint(CHAIN_ID), address(VAULT), uint(nonce), uint(kind), keccak_256(params))));
 
+const RECOVERY_TAG = keccak_256(enc.encode('QVAULT_V2_RECOVERY'));
+const recoveryDigest = (recoveryNonce, newMainKeyHash) =>
+  Buffer.from(keccak_256(concat(RECOVERY_TAG, uint(CHAIN_ID), address(VAULT), uint(recoveryNonce), bytes32(newMainKeyHash))));
+
+// ── Sparse WOTS+ Merkle trees (mirror of test/utils/SparseWotsTree.sol, hashing as app/lib/wots.js) ──
+const W_LEN = 67;
+const W_MAX = 15;
+const W_H = 10;
+const W_LEAVES = 1024;
+const u32 = (v) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(v);
+  return b;
+};
+const kc = (...parts) => Buffer.from(keccak_256(concat(...parts)));
+function wotsLeafPk(seed, pubSeed, leaf) {
+  const ends = [];
+  for (let i = 0; i < W_LEN; i++) {
+    let x = kc(seed, u32(leaf), u32(i)); // secret key
+    for (let j = 0; j < W_MAX; j++) x = kc(pubSeed, u32(leaf), u32(i), u32(j), x);
+    ends.push(x);
+  }
+  return kc(pubSeed, u32(leaf), ...ends);
+}
+// Placeholder leaf keccak256(abi.encode("unused", i)): string offset 0x40, i, length 6, "unused" right-padded.
+const unusedLeaf = (i) => kc(uint(64), uint(i), uint(6), Buffer.concat([Buffer.from('unused'), Buffer.alloc(26)]));
+function sparseKey(seed, realLeaves) {
+  const pubSeed = kc(enc.encode('QVAULT-PUBSEED'), seed);
+  let level = [];
+  for (let i = 0; i < W_LEAVES; i++) level.push(realLeaves.includes(i) ? wotsLeafPk(seed, pubSeed, i) : unusedLeaf(i));
+  for (let lv = 1; lv <= W_H; lv++) {
+    const next = [];
+    for (let k = 0; k < level.length / 2; k++) next.push(kc(pubSeed, Buffer.from([lv]), u32(k), level[2 * k], level[2 * k + 1]));
+    level = next;
+  }
+  return { pubSeed, root: level[0] };
+}
+
 // ── Keys (FIPS 204 KeyGen from fixed 32-byte seeds) ──────────────────────────────────────────────
 //   main          the vault's initial main key (registered in setUp)
-//   next          a second key (registered in setUp): RotateMain target, and a "wrong key" signer
-//   unregistered  never registered: RotateMain to it must fail
+//   next          a second key (registered in setUp): RotateMain / recovery target, and a "wrong key" signer
+//   unregistered  never registered: RotateMain or recovery to it must fail
+//   third         a third registered key: second recovery target, and a main key in the invariant test
 const KEYS = {};
-for (const name of ['main', 'next', 'unregistered']) {
+for (const name of ['main', 'next', 'unregistered', 'third']) {
   const seed = Buffer.from(keccak_256(enc.encode(`QVAULT-V2-TEST-KEY-${name}`)));
   const { pk, sk } = keygen(seed);
   KEYS[name] = { seed, pk, sk, pkHash: keyHash(pk) };
 }
+
+// ── Recovery keys (sparse WOTS+ Merkle trees: only the listed leaves can sign) ───────────────────
+//   rec0  the vault's initial recovery key in QVaultV2.t.sol
+//   rec1  installed with SetRecovery
+const RECOVERY_KEYS = {
+  rec0: { realLeaves: [0, 1, 2, 3, 1023] },
+  rec1: { realLeaves: [0, 1] },
+};
+for (const [name, r] of Object.entries(RECOVERY_KEYS)) {
+  r.seed = Buffer.from(keccak_256(enc.encode(`QVAULT-V2-TEST-RECOVERY-${name}`)));
+  Object.assign(r, sparseKey(r.seed, r.realLeaves));
+}
+const REC0 = RECOVERY_KEYS.rec0;
+const REC1 = RECOVERY_KEYS.rec1;
+const Z32 = Buffer.alloc(32);
 
 // ── Cases: { key, nonce, kind, params } ─────────────────────────────────────────────────────────
 const CASES = {
@@ -94,29 +169,93 @@ const CASES = {
   next_after_rotate: { key: 'next', nonce: 1, kind: KIND.TransferETH, params: P.TransferETH(ALICE, ETHER) },
   migrate: { key: 'main', nonce: 0, kind: KIND.Migrate, params: P.Migrate(NEW_VAULT, [TOKEN, NR_TOKEN]) },
   migrate_nocode: { key: 'main', nonce: 0, kind: KIND.Migrate, params: P.Migrate(NEW_VAULT, [NOCODE]) },
+  // Recovery management (kinds 4-6)
+  cancel_n0: { key: 'main', nonce: 0, kind: KIND.CancelRecovery, params: P.CancelRecovery() },
+  cancel_n1: { key: 'main', nonce: 1, kind: KIND.CancelRecovery, params: P.CancelRecovery() },
+  cancel_by_next_n0: { key: 'next', nonce: 0, kind: KIND.CancelRecovery, params: P.CancelRecovery() },
+  set_guardians_n0: { key: 'main', nonce: 0, kind: KIND.SetGuardians, params: P.SetGuardians([G1, G2, G4]) },
+  set_guardians_same_n0: { key: 'main', nonce: 0, kind: KIND.SetGuardians, params: P.SetGuardians([G1, G2, G3]) },
+  set_guardians_none_n0: { key: 'main', nonce: 0, kind: KIND.SetGuardians, params: P.SetGuardians([ZERO, ZERO, ZERO]) },
+  set_guardians_dup_n0: { key: 'main', nonce: 0, kind: KIND.SetGuardians, params: P.SetGuardians([G1, G2, G1]) },
+  set_guardians_dup2_n0: { key: 'main', nonce: 0, kind: KIND.SetGuardians, params: P.SetGuardians([G4, G4, G3]) },
+  set_guardians_zero_n0: { key: 'main', nonce: 0, kind: KIND.SetGuardians, params: P.SetGuardians([G1, ZERO, G3]) },
+  set_guardians_zero2_n0: { key: 'main', nonce: 0, kind: KIND.SetGuardians, params: P.SetGuardians([ZERO, ZERO, G3]) },
+  set_recovery_rec1_n0: { key: 'main', nonce: 0, kind: KIND.SetRecovery, params: P.SetRecovery(REC1.pubSeed, REC1.root) },
+  set_recovery_rec1_n1: { key: 'main', nonce: 1, kind: KIND.SetRecovery, params: P.SetRecovery(REC1.pubSeed, REC1.root) },
+  set_recovery_rec0_n0: { key: 'main', nonce: 0, kind: KIND.SetRecovery, params: P.SetRecovery(REC0.pubSeed, REC0.root) },
+  set_recovery_rec0_n1: { key: 'main', nonce: 1, kind: KIND.SetRecovery, params: P.SetRecovery(REC0.pubSeed, REC0.root) },
+  set_recovery_zero_seed_n0: { key: 'main', nonce: 0, kind: KIND.SetRecovery, params: P.SetRecovery(Z32, REC1.root) },
+  set_recovery_zero_root_n0: { key: 'main', nonce: 0, kind: KIND.SetRecovery, params: P.SetRecovery(REC1.pubSeed, Z32) },
 };
+
+// ── Recovery digests computed from the formula (checked against vault.recoveryDigest) ─────────────
+const RECOVERY_DIGESTS = {
+  rn0_next: { recoveryNonce: 0, newMainKeyHash: KEYS.next.pkHash },
+  rn1_third: { recoveryNonce: 1, newMainKeyHash: KEYS.third.pkHash },
+  rn7_zero: { recoveryNonce: 7, newMainKeyHash: hex(Z32) },
+};
+
+// ── Invariant test (v2-invariant-fixtures.json): for each main key and nonce < INV_NONCES, the three main-key
+// actions the handler may submit: a small ETH spend, CancelRecovery, and RotateMain to the next key in the cycle
+// main -> next -> third -> main. ─────────────────────────────────────────────────────────────────
+const INV_NONCES = 6;
+const INV_KEYS = ['main', 'next', 'third'];
+const INV_SPEND = ETHER / 100n;
+const INV_CASES = {};
+for (const [i, key] of INV_KEYS.entries()) {
+  const rotateTo = KEYS[INV_KEYS[(i + 1) % INV_KEYS.length]].pkHash;
+  for (let n = 0; n < INV_NONCES; n++) {
+    INV_CASES[`${key}_spend_n${n}`] = { key, nonce: n, kind: KIND.TransferETH, params: P.TransferETH(ALICE, INV_SPEND) };
+    INV_CASES[`${key}_cancel_n${n}`] = { key, nonce: n, kind: KIND.CancelRecovery, params: P.CancelRecovery() };
+    INV_CASES[`${key}_rotate_n${n}`] = { key, nonce: n, kind: KIND.RotateMain, params: P.RotateMain(rotateTo) };
+  }
+}
 
 const keys = {};
 for (const [name, k] of Object.entries(KEYS)) keys[name] = { seed: hex(k.seed), pk: hex(k.pk), pkHash: k.pkHash };
 
-const cases = {};
-for (const [name, c] of Object.entries(CASES)) {
-  const k = KEYS[c.key];
-  if (!k) throw new Error(`${name}: unknown key ${c.key}`);
-  const d = actionDigest(c.nonce, c.kind, c.params);
-  const sig = sign(k.sk, d);
-  if (!verify(k.pk, d, sig)) throw new Error(`${name}: self-check failed`);
-  cases[name] = { key: c.key, nonce: c.nonce, kind: c.kind, params: hex(c.params), digest: hex(d), sig: hex(sig) };
+function signCases(table) {
+  const out = {};
+  for (const [name, c] of Object.entries(table)) {
+    const k = KEYS[c.key];
+    if (!k) throw new Error(`${name}: unknown key ${c.key}`);
+    const d = actionDigest(c.nonce, c.kind, c.params);
+    const sig = sign(k.sk, d);
+    if (!verify(k.pk, d, sig)) throw new Error(`${name}: self-check failed`);
+    out[name] = { key: c.key, nonce: c.nonce, kind: c.kind, params: hex(c.params), digest: hex(d), sig: hex(sig) };
+  }
+  return out;
 }
 
-const out = {
+const recoveryKeys = {};
+for (const [name, r] of Object.entries(RECOVERY_KEYS)) {
+  recoveryKeys[name] = { seed: hex(r.seed), realLeaves: r.realLeaves, pubSeed: hex(r.pubSeed), root: hex(r.root) };
+}
+const recoveryDigests = {};
+for (const [name, r] of Object.entries(RECOVERY_DIGESTS)) {
+  recoveryDigests[name] = { ...r, digest: hex(recoveryDigest(r.recoveryNonce, r.newMainKeyHash)) };
+}
+
+const common = {
   generator: 'chain/scripts/make-v2-fixtures.mjs (app/lib/mldsa.js: pure ML-DSA-65, empty context, deterministic)',
   digest: 'keccak256(abi.encode(keccak256("QVAULT_V2_ACTION"), chainId, vault, nonce, uint8 kind, keccak256(params)))',
   seeds: 'keccak256("QVAULT-V2-TEST-KEY-<name>") (FIPS 204 KeyGen seed xi)',
   chainId: Number(CHAIN_ID),
   vault: VAULT,
+};
+
+const out = {
+  ...common,
+  recoveryDigest: 'keccak256(abi.encode(keccak256("QVAULT_V2_RECOVERY"), chainId, vault, recoveryNonce, newMainKeyHash))',
+  recoverySeeds: 'keccak256("QVAULT-V2-TEST-RECOVERY-<name>"); sparse tree as test/utils/SparseWotsTree.sol builds it',
   keys,
-  cases,
+  recoveryKeys,
+  recoveryDigests,
+  cases: signCases(CASES),
 };
 writeFileSync(new URL('../test/vectors/v2-fixtures.json', import.meta.url), JSON.stringify(out, null, 1) + '\n');
-console.log(`wrote v2-fixtures.json: ${Object.keys(keys).length} keys, ${Object.keys(cases).length} cases`);
+console.log(`wrote v2-fixtures.json: ${Object.keys(keys).length} keys, ${Object.keys(out.cases).length} cases`);
+
+const inv = { ...common, nonces: INV_NONCES, mainKeys: INV_KEYS, spend: INV_SPEND.toString(), cases: signCases(INV_CASES) };
+writeFileSync(new URL('../test/vectors/v2-invariant-fixtures.json', import.meta.url), JSON.stringify(inv, null, 1) + '\n');
+console.log(`wrote v2-invariant-fixtures.json: ${Object.keys(inv.cases).length} cases`);

@@ -5,12 +5,15 @@ import {IMlDsa65Verifier} from "./interfaces/IMlDsa65Verifier.sol";
 import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 
 /// @title QVaultV2
-/// @notice A vault whose main key is ML-DSA-65 (FIPS 204, pure, empty context). Each action is authorised by one
-/// main-key signature over the 32-byte digest
+/// @notice A vault whose main key is ML-DSA-65 (FIPS 204, pure, empty context), with a WOTS+ Merkle recovery key and
+/// optional 2-of-3 guardians that can replace the main key after a 48-hour delay the main key can cancel.
+///
+/// MAIN KEY. Each action is authorised by one main-key signature over the 32-byte digest
 ///   keccak256(abi.encode(keccak256("QVAULT_V2_ACTION"), block.chainid, address(this), nonce, uint8 kind, keccak256(params)))
 /// and the caller supplies the 1952-byte public key, which must hash to `mainKeyHash` (keccak256(pk)). ML-DSA is
-/// stateless: the key signs any number of actions; replay is prevented by the nonce alone. There is no owner, no
-/// upgrade path, no delegatecall; both verifiers are fixed for the life of the vault.
+/// stateless: the key signs any number of actions; replay is prevented by the nonce alone. A signed action that
+/// never landed stays executable until another action uses that nonce: to cancel it, sign and submit any other action
+/// (for example CancelRecovery, which is harmless when nothing is pending).
 ///
 /// Action kinds (params = abi.encode of the listed fields):
 ///   0 TransferETH(address to, uint256 amount)
@@ -18,23 +21,61 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///   2 RotateMain(bytes32 newMainKeyHash)       the new key must be registered in the ML-DSA verifier, non-zero and
 ///                                              different from the current main key
 ///   3 Migrate(address newVault, address[] tokens)
-///   4 SetRecovery, 5 SetGuardians, 6 CancelRecovery: recovery management, not implemented yet (UnknownKind).
+///   4 SetRecovery(bytes32 pubSeed, bytes32 root)  non-zero, never installed in this vault before; new leaf epoch
+///   5 SetGuardians(address[3] guardians)       all zero (disabled) or three distinct non-zero addresses; outstanding
+///                                              guardian approvals stop counting
+///   6 CancelRecovery()  (params = empty bytes)  clears the pending proposal, if any; outstanding guardian approvals
+///                                              stop counting
 /// Anyone may submit a signed action (relayers welcome): the signature binds every field.
 ///
-/// The recovery key (a stage-1 WOTS+ Merkle key verified by `recoveryVerifier`) and the guardians are recorded at
-/// construction; the recovery paths that use them are not part of this version of the file.
+/// RECOVERY. A proposal names a new main key hash (registered, non-zero, not the current main key) and becomes
+/// final from `eta = proposal time + RECOVERY_DELAY` on; until finalizeRecovery lands, the main key can cancel it.
+/// At most one proposal is pending at a time. Proposals come from:
+///   1 the recovery key: one WOTS+ signature (stage-1 parameters, 2496 bytes) over
+///       keccak256(abi.encode(keccak256("QVAULT_V2_RECOVERY"), block.chainid, address(this), recoveryNonce, newMainKeyHash))
+///     consuming one leaf of the current recovery key (used-leaf bitmap per `recoveryEpoch`, no last-leaf rule: when
+///     the leaves run out, the main key installs a new recovery key) and incrementing `recoveryNonce`;
+///   2 guardians: ordinary addresses calling approveRecovery(newMainKeyHash); approvals are recorded per
+///     (guardianEpoch, newMainKeyHash) as a bitmask, and the second distinct guardian's approval creates the proposal.
+///     `guardianEpoch` moves on SetGuardians, CancelRecovery and finalizeRecovery, so older approvals never count.
+/// Guardian approvals do not expire otherwise: a lone approval stays until one of those three events.
+/// finalizeRecovery (anyone) sets the main key and clears the proposal; it does not touch `nonce`.
+///
+/// There is no owner, no upgrade path, no delegatecall; both verifiers are fixed for the life of the vault. The
+/// recovery paths make no external calls except to the two verifiers (view functions).
 contract QVaultV2 {
     uint8 internal constant TRANSFER_ETH = 0;
     uint8 internal constant TRANSFER_ERC20 = 1;
     uint8 internal constant ROTATE_MAIN = 2;
     uint8 internal constant MIGRATE = 3;
-    /// @dev Highest kind `execute` accepts. Kinds 4-6 (SetRecovery, SetGuardians, CancelRecovery) are reserved.
-    uint8 internal constant MAX_KIND = MIGRATE;
+    uint8 internal constant SET_RECOVERY = 4;
+    uint8 internal constant SET_GUARDIANS = 5;
+    uint8 internal constant CANCEL_RECOVERY = 6;
+    /// @dev Highest kind `execute` accepts.
+    uint8 internal constant MAX_KIND = CANCEL_RECOVERY;
+
+    /// @notice Delay between a recovery proposal and the earliest finalize.
+    uint256 public constant RECOVERY_DELAY = 48 hours;
+    /// @notice `pending.source` values.
+    uint8 public constant SOURCE_RECOVERY_KEY = 1;
+    uint8 public constant SOURCE_GUARDIANS = 2;
 
     /// @dev ML-DSA-65 signature length (FIPS 204). The verifier also refuses any other length; checked here too.
     uint256 internal constant SIG_BYTES = 3309;
+    /// @dev WOTS+ Merkle signature length (stage 1): abi.encode(uint32 leaf, bytes32[67], bytes32[10]).
+    uint256 internal constant WOTS_SIG_BYTES = 2496;
+    uint256 internal constant REC_LEAVES = 1024;
+    /// @dev 1024 leaves = 4 bitmap words per recovery key epoch.
+    uint256 internal constant WORDS_PER_EPOCH = REC_LEAVES / 256;
 
     bytes32 internal constant ACTION_TYPEHASH = keccak256("QVAULT_V2_ACTION");
+    bytes32 internal constant RECOVERY_TYPEHASH = keccak256("QVAULT_V2_RECOVERY");
+
+    struct PendingRecovery {
+        bytes32 newMainKeyHash;
+        uint64 eta; // 0 = nothing pending
+        uint8 source; // SOURCE_RECOVERY_KEY or SOURCE_GUARDIANS
+    }
 
     /// @notice ML-DSA-65 verifier (main key), fixed for the life of the vault.
     IMlDsa65Verifier public immutable mlDsaVerifier;
@@ -43,19 +84,37 @@ contract QVaultV2 {
 
     /// @notice keccak256 of the current main ML-DSA-65 public key.
     bytes32 public mainKeyHash;
-    /// @notice Number of executed main-key actions; part of every signed digest.
+    /// @notice Number of executed main-key actions; part of every signed action digest.
     uint256 public nonce;
     /// @notice Current recovery key (WOTS+ Merkle tree, 1024 leaves).
     bytes32 public recPubSeed;
     bytes32 public recRoot;
+    /// @notice Recovery key generation; incremented by SetRecovery. Used leaves are tracked per epoch.
+    uint256 public recoveryEpoch;
+    /// @notice Number of recovery-key proposals made; part of every recovery digest.
+    uint256 public recoveryNonce;
+    /// @notice Used recovery leaf bitmap. Word key = recoveryEpoch * 4 + leaf / 256, bit = leaf % 256.
+    mapping(uint256 => uint256) public recUsedBitmap;
     /// @notice Every recovery key ever installed in this vault, by keccak256(abi.encode(pubSeed, root)).
     mapping(bytes32 => bool) public usedRecoveryKey;
     /// @notice Guardians: all zero (disabled) or three distinct non-zero addresses.
     address[3] public guardians;
+    /// @notice Approval epoch; bumped by SetGuardians, CancelRecovery and finalizeRecovery.
+    uint256 public guardianEpoch;
+    /// @notice Guardian approvals: guardianEpoch => newMainKeyHash => bitmask (bit i = guardians[i]).
+    mapping(uint256 => mapping(bytes32 => uint256)) public approvals;
+    /// @notice The pending recovery proposal (eta == 0: none).
+    PendingRecovery public pending;
 
     event Executed(uint256 indexed nonce, uint8 kind);
     event MainKeyRotated(bytes32 newMainKeyHash);
     event Migrated(address newVault);
+    event RecoveryProposed(bytes32 newMainKeyHash, uint64 eta, uint8 source);
+    event RecoveryCancelled(bytes32 newMainKeyHash);
+    event RecoveryFinalized(bytes32 newMainKeyHash);
+    event GuardianApproved(address guardian, bytes32 newMainKeyHash);
+    event GuardiansSet(address[3] guardians);
+    event RecoverySet(bytes32 pubSeed, bytes32 root);
 
     error InvalidSignature();
     error WrongKey();
@@ -64,6 +123,14 @@ contract QVaultV2 {
     error KeyNotRegistered();
     error SameKey();
     error BadGuardians();
+    error BadRecoveryKey();
+    error KeyAlreadyUsed();
+    error LeafUsed(uint256 leaf);
+    error RecoveryPending();
+    error NoPendingRecovery();
+    error TooEarly();
+    error NotGuardian();
+    error AlreadyApproved();
 
     constructor(
         IMlDsa65Verifier ml,
@@ -77,20 +144,34 @@ contract QVaultV2 {
         recoveryVerifier = wots;
         // A vault whose main key cannot sign would hold funds no one can move until recovery: refuse it up front.
         if (mainKeyHash_ == bytes32(0) || !ml.isRegistered(mainKeyHash_)) revert KeyNotRegistered();
-        _checkGuardians(guardians_);
         mainKeyHash = mainKeyHash_;
-        recPubSeed = recPubSeed_;
-        recRoot = recRoot_;
-        usedRecoveryKey[keccak256(abi.encode(recPubSeed_, recRoot_))] = true;
+        _setRecovery(recPubSeed_, recRoot_);
+        _checkGuardians(guardians_);
         guardians = guardians_;
+        emit GuardiansSet(guardians_);
     }
 
     receive() external payable {}
+
+    // ------------------------------------------------------------------ views
 
     /// @notice The digest the main key signs for action `kind` with `params` at the current nonce.
     function digest(uint8 kind, bytes calldata params) external view returns (bytes32) {
         return _digest(nonce, kind, params);
     }
+
+    /// @notice The digest the recovery key signs to propose `newMainKeyHash` at the current recovery nonce.
+    function recoveryDigest(bytes32 newMainKeyHash) external view returns (bytes32) {
+        return _recoveryDigest(recoveryNonce, newMainKeyHash);
+    }
+
+    /// @notice Whether `leaf` of the current recovery key has been used. Out-of-range leaves report false.
+    function isRecoveryLeafUsed(uint256 leaf) external view returns (bool) {
+        if (leaf >= REC_LEAVES) return false;
+        return recUsedBitmap[_recWord(leaf)] & (1 << (leaf & 255)) != 0;
+    }
+
+    // ------------------------------------------------------------------ main key
 
     /// @notice Execute one action signed by the main key. `pk` is the main public key (keccak256(pk) must equal
     /// `mainKeyHash`). Reverts as a whole on any failure (no nonce is consumed by a reverted call).
@@ -108,7 +189,7 @@ contract QVaultV2 {
         nonce = n + 1;
         emit Executed(n, kind);
 
-        // 3. Action (external calls last).
+        // 3. Action (external calls last; kinds 2 and 4-6 make none besides the verifier view).
         if (kind == TRANSFER_ETH) {
             (address to, uint256 amount) = abi.decode(params, (address, uint256));
             _sendETH(to, amount);
@@ -120,8 +201,7 @@ contract QVaultV2 {
             _checkNewMainKey(newHash); // reverts the whole call: nonce untouched
             mainKeyHash = newHash;
             emit MainKeyRotated(newHash);
-        } else {
-            // MIGRATE (kind <= MAX_KIND was checked above)
+        } else if (kind == MIGRATE) {
             (address newVault, address[] memory tokens) = abi.decode(params, (address, address[]));
             emit Migrated(newVault);
             for (uint256 i = 0; i < tokens.length; i++) {
@@ -130,13 +210,121 @@ contract QVaultV2 {
             }
             uint256 ethBal = address(this).balance;
             if (ethBal != 0) _sendETH(newVault, ethBal);
+        } else if (kind == SET_RECOVERY) {
+            (bytes32 ps, bytes32 rt) = abi.decode(params, (bytes32, bytes32));
+            _setRecovery(ps, rt);
+            recoveryEpoch += 1; // fresh, empty bitmap words for the new key
+        } else if (kind == SET_GUARDIANS) {
+            address[3] memory g = abi.decode(params, (address[3]));
+            _checkGuardians(g);
+            guardians = g;
+            guardianEpoch += 1; // approvals given under the old set no longer count
+            emit GuardiansSet(g);
+        } else {
+            // CANCEL_RECOVERY (kind <= MAX_KIND was checked above)
+            bytes32 h = pending.newMainKeyHash;
+            delete pending;
+            guardianEpoch += 1; // approvals given before the cancel no longer count
+            emit RecoveryCancelled(h);
         }
+    }
+
+    // ------------------------------------------------------------------ recovery
+
+    /// @notice Propose `newMainKeyHash` with a recovery-key signature over recoveryDigest(newMainKeyHash).
+    /// Consumes one recovery leaf and the current recovery nonce. Anyone may submit the signature.
+    function proposeRecovery(bytes32 newMainKeyHash, bytes calldata wotsSig) external {
+        if (pending.eta != 0) revert RecoveryPending();
+        _checkNewMainKey(newMainKeyHash);
+
+        uint256 rn = recoveryNonce;
+        if (wotsSig.length != WOTS_SIG_BYTES) revert InvalidSignature();
+        // Trust only `ok`; the leaf index is meaningful only when ok is true.
+        (bool ok, uint256 leaf) =
+            recoveryVerifier.verify(abi.encode(recPubSeed, recRoot), _recoveryDigest(rn, newMainKeyHash), wotsSig);
+        if (!ok || leaf >= REC_LEAVES) revert InvalidSignature();
+
+        uint256 word = _recWord(leaf);
+        uint256 bit = 1 << (leaf & 255);
+        uint256 bits = recUsedBitmap[word];
+        if (bits & bit != 0) revert LeafUsed(leaf);
+
+        recUsedBitmap[word] = bits | bit;
+        recoveryNonce = rn + 1;
+        _propose(newMainKeyHash, SOURCE_RECOVERY_KEY);
+    }
+
+    /// @notice Guardian approval (msg.sender) of `newMainKeyHash`. The second distinct guardian approving the same
+    /// key within one guardian epoch creates the proposal.
+    function approveRecovery(bytes32 newMainKeyHash) external {
+        uint256 bit = 1 << _guardianIndex(msg.sender);
+        if (pending.eta != 0) revert RecoveryPending();
+        _checkNewMainKey(newMainKeyHash);
+
+        uint256 ep = guardianEpoch;
+        uint256 mask = approvals[ep][newMainKeyHash];
+        if (mask & bit != 0) revert AlreadyApproved();
+        mask |= bit;
+        approvals[ep][newMainKeyHash] = mask;
+        emit GuardianApproved(msg.sender, newMainKeyHash);
+
+        if (mask != bit) _propose(newMainKeyHash, SOURCE_GUARDIANS); // two distinct guardians
+    }
+
+    /// @notice Install the pending proposal's key, from `eta` on. Anyone may call it. Does not touch `nonce`.
+    function finalizeRecovery() external {
+        PendingRecovery memory p = pending;
+        if (p.eta == 0) revert NoPendingRecovery();
+        if (block.timestamp < p.eta) revert TooEarly();
+        // Registration is permanent and was checked at proposal time; re-checked so a key that cannot sign is
+        // never installed (that would brick the vault).
+        if (!mlDsaVerifier.isRegistered(p.newMainKeyHash)) revert KeyNotRegistered();
+
+        delete pending;
+        guardianEpoch += 1; // approvals for older proposals no longer count
+        mainKeyHash = p.newMainKeyHash;
+        emit RecoveryFinalized(p.newMainKeyHash);
     }
 
     // ------------------------------------------------------------------ internals
 
     function _digest(uint256 n, uint8 kind, bytes calldata params) internal view returns (bytes32) {
         return keccak256(abi.encode(ACTION_TYPEHASH, block.chainid, address(this), n, kind, keccak256(params)));
+    }
+
+    function _recoveryDigest(uint256 rn, bytes32 newMainKeyHash) internal view returns (bytes32) {
+        return keccak256(abi.encode(RECOVERY_TYPEHASH, block.chainid, address(this), rn, newMainKeyHash));
+    }
+
+    function _recWord(uint256 leaf) internal view returns (uint256) {
+        return recoveryEpoch * WORDS_PER_EPOCH + (leaf >> 8);
+    }
+
+    function _propose(bytes32 h, uint8 source) internal {
+        uint64 eta = uint64(block.timestamp + RECOVERY_DELAY);
+        pending = PendingRecovery({newMainKeyHash: h, eta: eta, source: source});
+        emit RecoveryProposed(h, eta, source);
+    }
+
+    /// @dev A non-zero key never installed in this vault before (the caller bumps the epoch where needed).
+    function _setRecovery(bytes32 ps, bytes32 rt) internal {
+        if (ps == bytes32(0) || rt == bytes32(0)) revert BadRecoveryKey();
+        bytes32 keyId = keccak256(abi.encode(ps, rt));
+        if (usedRecoveryKey[keyId]) revert KeyAlreadyUsed();
+        usedRecoveryKey[keyId] = true;
+        recPubSeed = ps;
+        recRoot = rt;
+        emit RecoverySet(ps, rt);
+    }
+
+    /// @dev Index of `who` among the guardians; reverts NotGuardian (always, when guardians are disabled).
+    function _guardianIndex(address who) internal view returns (uint256) {
+        if (who != address(0)) {
+            for (uint256 i = 0; i < 3; i++) {
+                if (guardians[i] == who) return i;
+            }
+        }
+        revert NotGuardian();
     }
 
     /// @dev A proposed main key must be registered (so it can sign), non-zero and not the current key.

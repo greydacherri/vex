@@ -11,6 +11,7 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 import {NoReturnERC20} from "./mocks/NoReturnERC20.sol";
 import {MlDsaFixtures} from "./utils/MlDsaFixtures.sol";
 import {GasMeter, TxGas} from "./utils/TxGas.sol";
+import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
 
 /// @notice Receiver that re-enters `execute` once from its `receive` hook and records the outcome.
 contract ReentererV2 {
@@ -48,31 +49,50 @@ contract RejectingReceiverV2 {
     }
 }
 
-/// @notice QVaultV2, main-key path (kinds 0-3).
+/// @notice QVaultV2: main-key path (kinds 0-6), recovery key, guardians and the 48-hour delay.
 ///
 /// Signatures come from test/vectors/v2-fixtures.json (scripts/make-v2-fixtures.mjs), signed in JS for a vault at
 /// FIX_VAULT on chain FIX_CHAIN_ID. The vault is placed there with deployCodeTo and every contract a fixture's params
 /// name (tokens, receivers) is placed at its fixed address with vm.etch. Before a fixture signature is used, `_case`
 /// asserts that the Solidity-built params equal the fixture's params and that vault.digest(...) equals the fixture
 /// digest, so any drift between the contract, this test and the generator fails loudly.
+///
+/// The recovery key is the sparse WOTS+ Merkle tree "rec0" of the fixture file (SparseWotsTree; leaves 0-3 and 1023
+/// can sign), whose key the generator recomputed; recovery signatures are made here over the recovery digest computed
+/// from the formula (_specRecoveryDigest), after asserting vault.recoveryDigest(h) equals it.
 contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     uint8 constant TRANSFER_ETH = 0;
     uint8 constant TRANSFER_ERC20 = 1;
     uint8 constant ROTATE_MAIN = 2;
     uint8 constant MIGRATE = 3;
+    uint8 constant SET_RECOVERY = 4;
+    uint8 constant SET_GUARDIANS = 5;
+    uint8 constant CANCEL_RECOVERY = 6;
+    uint64 constant DELAY = 48 hours;
+    uint8 constant SOURCE_RECOVERY_KEY = 1;
+    uint8 constant SOURCE_GUARDIANS = 2;
+    uint256 constant WOTS_SIG_BYTES = 2496;
+    uint256 constant T0 = 1_700_000_000;
 
     uint256 constant SIG_BYTES = 3309;
 
     bytes32 constant REC_SEED = keccak256("qvault v2 test recovery pubSeed");
     bytes32 constant REC_ROOT = keccak256("qvault v2 test recovery root");
-    address constant G1 = address(0x6001);
-    address constant G2 = address(0x6002);
-    address constant G3 = address(0x6003);
+    address constant G1 = FIX_G1;
+    address constant G2 = FIX_G2;
+    address constant G3 = FIX_G3;
+    address constant G4 = FIX_G4;
     address constant TWIN = 0x7100000000000000000000000000000000000007;
 
     event Executed(uint256 indexed nonce, uint8 kind);
     event MainKeyRotated(bytes32 newMainKeyHash);
     event Migrated(address newVault);
+    event RecoveryProposed(bytes32 newMainKeyHash, uint64 eta, uint8 source);
+    event RecoveryCancelled(bytes32 newMainKeyHash);
+    event RecoveryFinalized(bytes32 newMainKeyHash);
+    event GuardianApproved(address guardian, bytes32 newMainKeyHash);
+    event GuardiansSet(address[3] guardians);
+    event RecoverySet(bytes32 pubSeed, bytes32 root);
 
     MlDsa65Verifier ml;
     WotsMerkleVerifier wots;
@@ -85,6 +105,12 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     bytes32 hNext;
     bytes pkUnreg;
     bytes32 hUnreg;
+    bytes pkThird;
+    bytes32 hThird;
+
+    SparseWotsTree rec0; // the vault's recovery key
+    bytes32 recSeed;
+    bytes32 recRoot;
 
     function setUp() public {
         vm.chainId(FIX_CHAIN_ID);
@@ -98,10 +124,16 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         (pkMain, hMain) = _fixtureKey("main");
         (pkNext, hNext) = _fixtureKey("next");
         (pkUnreg, hUnreg) = _fixtureKey("unregistered");
+        (pkThird, hThird) = _fixtureKey("third");
         assertEq(ml.register(pkMain), hMain);
         assertEq(ml.register(pkNext), hNext);
+        assertEq(ml.register(pkThird), hThird);
         assertFalse(ml.isRegistered(hUnreg));
 
+        rec0 = _recoveryTree("rec0");
+        (recSeed, recRoot) = rec0.key();
+
+        vm.warp(T0);
         vault = _deploy(FIX_VAULT, hMain, _guardians(G1, G2, G3));
         vm.deal(address(vault), 10 ether);
 
@@ -118,7 +150,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     }
 
     function _args(bytes32 mainHash, address[3] memory g) internal view returns (bytes memory) {
-        return abi.encode(address(ml), address(wots), mainHash, REC_SEED, REC_ROOT, g);
+        return abi.encode(address(ml), address(wots), mainHash, recSeed, recRoot, g);
     }
 
     function _deploy(address target, bytes32 mainHash, address[3] memory g) internal returns (QVaultV2) {
@@ -131,6 +163,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         if (k == keccak256("main")) return pkMain;
         if (k == keccak256("next")) return pkNext;
         if (k == keccak256("unregistered")) return pkUnreg;
+        if (k == keccak256("third")) return pkThird;
         revert("unknown fixture key");
     }
 
@@ -141,13 +174,68 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     /// @dev Loads fixture `name` and checks it against what this test builds and what the vault would sign now.
     function _case(string memory name, uint8 kind, bytes memory params) internal returns (FixtureCase memory c) {
+        c = _caseAt(name, kind, params, vault.nonce());
+    }
+
+    /// @dev As _case, for a case signed at nonce `n`; the vault's digest is compared only when n is the current nonce.
+    function _caseAt(string memory name, uint8 kind, bytes memory params, uint256 n)
+        internal
+        returns (FixtureCase memory c)
+    {
         c = _fixtureCase(name);
         assertEq(c.kind, kind, string.concat(name, ": kind"));
         assertEq(c.params, params, string.concat(name, ": params"));
-        assertEq(c.nonce, vault.nonce(), string.concat(name, ": nonce"));
+        assertEq(c.nonce, n, string.concat(name, ": nonce"));
         assertEq(c.digest, _specDigest(address(vault), c.nonce, kind, params), string.concat(name, ": spec digest"));
-        assertEq(vault.digest(kind, params), c.digest, string.concat(name, ": vault digest"));
+        if (n == vault.nonce()) assertEq(vault.digest(kind, params), c.digest, string.concat(name, ": vault digest"));
         assertEq(c.sig.length, SIG_BYTES, string.concat(name, ": sig length"));
+    }
+
+    /// @dev Builds the sparse recovery tree `name` of the fixture file and checks it has the generator's key.
+    function _recoveryTree(string memory name) internal returns (SparseWotsTree t) {
+        FixtureRecoveryKey memory r = _fixtureRecoveryKey(name);
+        t = new SparseWotsTree(r.seed, r.realLeaves);
+        assertEq(t.pubSeed(), r.pubSeed, string.concat(name, ": pubSeed"));
+        assertEq(t.root(), r.root, string.concat(name, ": root"));
+    }
+
+    /// @dev Spec recovery digest, computed independently of the vault.
+    function _specRecoveryDigest(address v, uint256 rn, bytes32 h) internal view returns (bytes32) {
+        return keccak256(abi.encode(keccak256("QVAULT_V2_RECOVERY"), block.chainid, v, rn, h));
+    }
+
+    /// @dev Recovery signature by `t`'s `leaf` over the spec digest for `h` at the vault's current recovery nonce.
+    function _recSig(SparseWotsTree t, uint32 leaf, bytes32 h) internal view returns (bytes memory) {
+        bytes32 d = _specRecoveryDigest(address(vault), vault.recoveryNonce(), h);
+        assertEq(vault.recoveryDigest(h), d, "vault recovery digest");
+        return t.signLeaf(leaf, d);
+    }
+
+    function _propose(uint32 leaf, bytes32 h) internal {
+        vault.proposeRecovery(h, _recSig(rec0, leaf, h));
+    }
+
+    function _pending() internal view returns (bytes32 h, uint64 eta, uint8 source) {
+        (h, eta, source) = vault.pending();
+    }
+
+    function _assertNoPending() internal view {
+        (bytes32 h, uint64 eta, uint8 source) = vault.pending();
+        assertEq(h, bytes32(0), "pending hash");
+        assertEq(eta, 0, "pending eta");
+        assertEq(source, 0, "pending source");
+    }
+
+    function _assertPending(bytes32 h, uint64 eta, uint8 source) internal view {
+        (bytes32 ph, uint64 pe, uint8 ps) = vault.pending();
+        assertEq(ph, h, "pending hash");
+        assertEq(pe, eta, "pending eta");
+        assertEq(ps, source, "pending source");
+    }
+
+    function _approve(address guardian, bytes32 h) internal {
+        vm.prank(guardian);
+        vault.approveRecovery(h);
     }
 
     function _exec(FixtureCase memory c) internal {
@@ -176,12 +264,17 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(address(vault.recoveryVerifier()), address(wots));
         assertEq(vault.mainKeyHash(), hMain);
         assertEq(vault.nonce(), 0);
-        assertEq(vault.recPubSeed(), REC_SEED);
-        assertEq(vault.recRoot(), REC_ROOT);
+        assertEq(vault.recPubSeed(), recSeed);
+        assertEq(vault.recRoot(), recRoot);
         assertEq(vault.guardians(0), G1);
         assertEq(vault.guardians(1), G2);
         assertEq(vault.guardians(2), G3);
-        assertTrue(vault.usedRecoveryKey(keccak256(abi.encode(REC_SEED, REC_ROOT))), "initial recovery key recorded");
+        assertTrue(vault.usedRecoveryKey(keccak256(abi.encode(recSeed, recRoot))), "initial recovery key recorded");
+        assertEq(vault.recoveryEpoch(), 0);
+        assertEq(vault.recoveryNonce(), 0);
+        assertEq(vault.guardianEpoch(), 0);
+        assertEq(vault.RECOVERY_DELAY(), 48 hours);
+        _assertNoPending();
     }
 
     function test_constructorRejectsUnregisteredMainKey() public {
@@ -394,7 +487,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     function test_replayFails() public {
         FixtureCase memory c0 = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
         // A signature for the next nonce is refused before its turn.
-        FixtureCase memory c1 = _fixtureCase("eth_transfer_n1");
+        FixtureCase memory c1 = _caseAt("eth_transfer_n1", TRANSFER_ETH, _ethParams(FIX_ALICE, 2 ether), 1);
         vm.expectRevert(QVaultV2.InvalidSignature.selector);
         vault.execute(c1.kind, c1.params, pkMain, c1.sig);
 
@@ -464,21 +557,526 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     /// forge-config: default.fuzz.runs = 32
     function testFuzz_tamperedSigReverts(uint256 bit) public {
-        FixtureCase memory c = _fixtureCase("eth_transfer");
+        FixtureCase memory c = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
         bit = bound(bit, 0, SIG_BYTES * 8 - 1);
         vm.expectRevert(QVaultV2.InvalidSignature.selector);
         vault.execute(c.kind, c.params, pkMain, _flip(c.sig, bit));
     }
 
     function test_unknownKindReverts() public {
-        FixtureCase memory c = _fixtureCase("eth_transfer");
-        // Kinds 4-6 (recovery management) arrive in a later step; anything above is unknown for good.
-        uint8[5] memory kinds = [uint8(4), 5, 6, 7, 255];
+        FixtureCase memory c = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
+        // Kinds 0-6 exist; anything above is unknown, checked before the key and the signature.
+        uint8[4] memory kinds = [uint8(7), 8, 128, 255];
         for (uint256 i; i < kinds.length; ++i) {
             vm.expectRevert(abi.encodeWithSelector(QVaultV2.UnknownKind.selector, kinds[i]));
             vault.execute(kinds[i], c.params, pkMain, c.sig);
         }
         _assertUntouched();
+    }
+
+    // ---------------------------------------------------------------- recovery: construction and digest
+
+    function test_constructorRejectsZeroRecoveryKey() public {
+        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
+        new QVaultV2(ml, wots, hMain, bytes32(0), REC_ROOT, _guardians(G1, G2, G3));
+        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
+        new QVaultV2(ml, wots, hMain, REC_SEED, bytes32(0), _guardians(G1, G2, G3));
+        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
+        new QVaultV2(ml, wots, hMain, bytes32(0), bytes32(0), _guardians(G1, G2, G3));
+    }
+
+    function test_constructorEmitsConfiguration() public {
+        vm.expectEmit(false, false, false, true);
+        emit RecoverySet(REC_SEED, REC_ROOT);
+        vm.expectEmit(false, false, false, true);
+        emit GuardiansSet(_guardians(G1, G2, G3));
+        new QVaultV2(ml, wots, hMain, REC_SEED, REC_ROOT, _guardians(G1, G2, G3));
+    }
+
+    function test_recoveryDigestMatchesSpec() public {
+        // Digests computed in JS from the formula (fixture) == Solidity formula == vault.
+        (uint256 rn, bytes32 h, bytes32 d) = _fixtureRecoveryDigest("rn0_next");
+        assertEq(rn, 0);
+        assertEq(h, hNext);
+        assertEq(_specRecoveryDigest(address(vault), rn, h), d, "spec rn0");
+        assertEq(vault.recoveryDigest(h), d, "vault rn0");
+
+        (rn, h, d) = _fixtureRecoveryDigest("rn7_zero");
+        assertEq(_specRecoveryDigest(address(vault), rn, h), d, "spec rn7");
+
+        _propose(0, hNext); // recoveryNonce 0 -> 1
+        (rn, h, d) = _fixtureRecoveryDigest("rn1_third");
+        assertEq(vault.recoveryNonce(), rn);
+        assertEq(h, hThird);
+        assertEq(vault.recoveryDigest(h), d, "vault rn1");
+
+        // Binds the chain id and the vault; differs from the action digest domain.
+        vm.chainId(84532);
+        assertTrue(vault.recoveryDigest(h) != d, "binds the chain id");
+        vm.chainId(FIX_CHAIN_ID);
+        QVaultV2 twin = _deploy(TWIN, hMain, _guardians(G1, G2, G3));
+        assertEq(twin.recoveryDigest(hNext), _specRecoveryDigest(TWIN, 0, hNext));
+        assertTrue(twin.recoveryDigest(hNext) != _specRecoveryDigest(address(vault), 0, hNext), "binds the vault");
+    }
+
+    // ---------------------------------------------------------------- recovery key: propose / finalize
+
+    function test_proposeThenFinalizeAtEta() public {
+        uint64 eta = uint64(T0) + DELAY;
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoveryProposed(hNext, eta, SOURCE_RECOVERY_KEY);
+        vm.prank(address(0xCAFE)); // anyone may submit the recovery signature
+        _propose(0, hNext);
+        _assertPending(hNext, eta, SOURCE_RECOVERY_KEY);
+        assertEq(vault.recoveryNonce(), 1);
+        assertTrue(vault.isRecoveryLeafUsed(0));
+        assertEq(vault.recUsedBitmap(0), 1);
+        assertEq(vault.mainKeyHash(), hMain, "nothing changes before finalize");
+
+        vm.warp(eta - 1);
+        vm.expectRevert(QVaultV2.TooEarly.selector);
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hMain);
+
+        vm.warp(eta);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoveryFinalized(hNext);
+        vm.prank(address(0xCAFE)); // anyone may finalize
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hNext);
+        assertEq(vault.nonce(), 0, "finalize does not touch the action nonce");
+        assertEq(vault.guardianEpoch(), 1, "finalize bumps the approval epoch");
+        _assertNoPending();
+
+        // Finalize twice.
+        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vault.finalizeRecovery();
+
+        // The old main key is refused, the new one works (same nonce 0).
+        FixtureCase memory old = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
+        vm.expectRevert(QVaultV2.WrongKey.selector);
+        _exec(old);
+        FixtureCase memory nw = _case("eth_transfer_by_next", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
+        vault.execute(nw.kind, nw.params, pkNext, nw.sig);
+        assertEq(FIX_ALICE.balance, 1.5 ether);
+        assertEq(vault.nonce(), 1);
+    }
+
+    function test_finalizeLongAfterEta() public {
+        _propose(0, hThird);
+        vm.warp(T0 + 365 days);
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hThird);
+    }
+
+    function test_finalizeWithoutProposalReverts() public {
+        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vault.finalizeRecovery();
+        vm.warp(T0 + 30 days);
+        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vault.finalizeRecovery();
+    }
+
+    /// @dev Defence in depth: registration is permanent, but finalize re-checks it (mocked here).
+    function test_finalizeRechecksRegistration() public {
+        _propose(0, hNext);
+        vm.warp(T0 + DELAY);
+        vm.mockCall(address(ml), abi.encodeCall(IMlDsa65Verifier.isRegistered, (hNext)), abi.encode(false));
+        vm.expectRevert(QVaultV2.KeyNotRegistered.selector);
+        vault.finalizeRecovery();
+        vm.clearMockedCalls();
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hNext);
+    }
+
+    function test_proposeToBadKeyReverts() public {
+        bytes32[3] memory bad = [hUnreg, bytes32(0), hMain];
+        bytes4[3] memory errs =
+            [QVaultV2.KeyNotRegistered.selector, QVaultV2.KeyNotRegistered.selector, QVaultV2.SameKey.selector];
+        for (uint256 i; i < 3; ++i) {
+            bytes memory sig = _recSig(rec0, 0, bad[i]); // a valid recovery signature over that very key
+            vm.expectRevert(errs[i]);
+            vault.proposeRecovery(bad[i], sig);
+        }
+        assertEq(vault.recoveryNonce(), 0);
+        assertFalse(vault.isRecoveryLeafUsed(0));
+        _assertNoPending();
+    }
+
+    function test_secondProposalWhilePendingReverts() public {
+        _propose(0, hNext);
+        bytes memory sig = _recSig(rec0, 1, hThird);
+        vm.expectRevert(QVaultV2.RecoveryPending.selector);
+        vault.proposeRecovery(hThird, sig);
+        sig = _recSig(rec0, 1, hNext);
+        vm.expectRevert(QVaultV2.RecoveryPending.selector);
+        vault.proposeRecovery(hNext, sig);
+        // Guardians cannot open (or pre-approve) a second one either.
+        vm.prank(G1);
+        vm.expectRevert(QVaultV2.RecoveryPending.selector);
+        vault.approveRecovery(hThird);
+        assertEq(vault.approvals(0, hThird), 0);
+        assertEq(vault.recoveryNonce(), 1);
+        assertFalse(vault.isRecoveryLeafUsed(1));
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
+    }
+
+    function test_proposeBadSignatureReverts() public {
+        bytes memory good = _recSig(rec0, 0, hNext);
+        assertEq(good.length, WOTS_SIG_BYTES);
+        bytes memory shortSig = new bytes(WOTS_SIG_BYTES - 1);
+        for (uint256 i; i < shortSig.length; ++i) shortSig[i] = good[i];
+        SparseWotsTree other = _recoveryTree("rec1"); // a genuine key, but not this vault's
+        bytes[7] memory bad = [
+            shortSig,
+            bytes.concat(good, hex"00"),
+            bytes(""),
+            _flip(good, 8 * 100 + 1),
+            _flip(good, 8 * 2495),
+            other.signLeaf(0, vault.recoveryDigest(hNext)),
+            _recSig(rec0, 0, hThird) // signature over another key hash
+        ];
+        for (uint256 i; i < bad.length; ++i) {
+            vm.expectRevert(QVaultV2.InvalidSignature.selector);
+            vault.proposeRecovery(hNext, bad[i]);
+        }
+        // A main-key style digest signed by the recovery key is not a recovery digest.
+        bytes memory wrongDomain = rec0.signLeaf(0, vault.digest(ROTATE_MAIN, abi.encode(hNext)));
+        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vault.proposeRecovery(hNext, wrongDomain);
+
+        assertEq(vault.recoveryNonce(), 0);
+        assertEq(vault.recUsedBitmap(0), 0);
+        _assertNoPending();
+        vault.proposeRecovery(hNext, good);
+    }
+
+    /// @dev The vault trusts only `ok`: a verifier answer (false, valid-looking leaf) or (true, leaf >= 1024) is refused.
+    function test_proposeTrustsOnlyOk() public {
+        bytes memory sig = _recSig(rec0, 0, hNext);
+        bytes memory call_ =
+            abi.encodeCall(IPQVerifier.verify, (abi.encode(recSeed, recRoot), vault.recoveryDigest(hNext), sig));
+        vm.mockCall(address(wots), call_, abi.encode(false, uint256(0)));
+        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vault.proposeRecovery(hNext, sig);
+        vm.mockCall(address(wots), call_, abi.encode(true, uint256(1024)));
+        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vault.proposeRecovery(hNext, sig);
+        vm.clearMockedCalls();
+        assertEq(vault.recoveryNonce(), 0);
+        _assertNoPending();
+        vault.proposeRecovery(hNext, sig);
+    }
+
+    function test_recoverySigBindsChainAndVault() public {
+        bytes memory sig = _recSig(rec0, 0, hNext);
+        QVaultV2 twin = _deploy(TWIN, hMain, _guardians(G1, G2, G3)); // same recovery key, other address
+        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        twin.proposeRecovery(hNext, sig);
+        vm.chainId(84532);
+        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vault.proposeRecovery(hNext, sig);
+        vm.chainId(FIX_CHAIN_ID);
+        vault.proposeRecovery(hNext, sig);
+    }
+
+    function test_recoveryLastLeafMayPropose() public {
+        _propose(1023, hNext);
+        assertTrue(vault.isRecoveryLeafUsed(1023));
+        assertEq(vault.recUsedBitmap(3), uint256(1) << 255);
+        assertFalse(vault.isRecoveryLeafUsed(1024), "out of range reports false");
+    }
+
+    // ---------------------------------------------------------------- cancel
+
+    /// @dev Review focus: the main key can cancel at exactly eta, before finalize lands.
+    function test_mainKeyCancelsAtEta() public {
+        _propose(0, hNext);
+        uint64 eta = uint64(T0) + DELAY;
+        vm.warp(eta);
+        FixtureCase memory c = _case("cancel_n0", CANCEL_RECOVERY, "");
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit Executed(0, CANCEL_RECOVERY);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoveryCancelled(hNext);
+        _exec(c);
+        _assertNoPending();
+        assertEq(vault.nonce(), 1);
+        assertEq(vault.guardianEpoch(), 1);
+        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vault.finalizeRecovery();
+        vm.warp(eta + 30 days);
+        vm.expectRevert(QVaultV2.NoPendingRecovery.selector);
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hMain);
+    }
+
+    function test_cancelNeedsTheMainKey() public {
+        _propose(0, hNext);
+        FixtureCase memory byNext = _fixtureCase("cancel_by_next_n0"); // the proposed key cannot cancel
+        assertEq(byNext.digest, _specDigest(address(vault), 0, CANCEL_RECOVERY, ""));
+        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vault.execute(CANCEL_RECOVERY, "", pkNext, byNext.sig);
+        FixtureCase memory c = _case("cancel_n0", CANCEL_RECOVERY, "");
+        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vault.execute(CANCEL_RECOVERY, "", pkMain, _flip(c.sig, 77));
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
+    }
+
+    function test_cancelWithoutPendingWipesApprovals() public {
+        _approve(G1, hNext);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoveryCancelled(bytes32(0));
+        _exec(_case("cancel_n0", CANCEL_RECOVERY, ""));
+        assertEq(vault.guardianEpoch(), 1);
+        assertEq(vault.nonce(), 1);
+        _approve(G2, hNext);
+        _assertNoPending(); // G1's approval from before the cancel does not count
+    }
+
+    function test_recoverySigReplayAfterCancelFails() public {
+        bytes32 d0 = vault.recoveryDigest(hNext);
+        bytes memory sig = _recSig(rec0, 0, hNext);
+        vault.proposeRecovery(hNext, sig);
+        _exec(_case("cancel_n0", CANCEL_RECOVERY, ""));
+        assertEq(vault.recoveryNonce(), 1);
+        assertTrue(vault.recoveryDigest(hNext) != d0, "recoveryNonce moved: new digest");
+        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vault.proposeRecovery(hNext, sig);
+        _assertNoPending();
+        // A fresh leaf over the new digest works.
+        _propose(1, hNext);
+        assertEq(vault.recoveryNonce(), 2);
+    }
+
+    function test_recoveryLeafReuseReverts() public {
+        _propose(0, hNext);
+        _exec(_case("cancel_n0", CANCEL_RECOVERY, ""));
+        // Leaf 0 signing the new (valid) digest: refused, it signed before.
+        bytes memory again = _recSig(rec0, 0, hNext);
+        vm.expectRevert(abi.encodeWithSelector(QVaultV2.LeafUsed.selector, 0));
+        vault.proposeRecovery(hNext, again);
+        assertEq(vault.recoveryNonce(), 1);
+        _assertNoPending();
+        _propose(1, hNext);
+        assertEq(vault.recUsedBitmap(0), 3);
+    }
+
+    // ---------------------------------------------------------------- guardians
+
+    function test_twoGuardiansCreateProposal() public {
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit GuardianApproved(G1, hNext);
+        _approve(G1, hNext);
+        _assertNoPending();
+        assertEq(vault.approvals(0, hNext), 1);
+
+        uint64 eta = uint64(T0) + DELAY;
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit GuardianApproved(G3, hNext);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoveryProposed(hNext, eta, SOURCE_GUARDIANS);
+        _approve(G3, hNext);
+        _assertPending(hNext, eta, SOURCE_GUARDIANS);
+        assertEq(vault.approvals(0, hNext), 5);
+        assertEq(vault.recoveryNonce(), 0, "guardian proposals use no recovery leaf");
+
+        vm.warp(eta - 1);
+        vm.expectRevert(QVaultV2.TooEarly.selector);
+        vault.finalizeRecovery();
+        vm.warp(eta);
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hNext);
+        assertEq(vault.nonce(), 0);
+    }
+
+    /// @dev Review focus: one guardian is never counted twice.
+    function test_sameGuardianTwiceDoesNotCreateProposal() public {
+        _approve(G2, hNext);
+        vm.prank(G2);
+        vm.expectRevert(QVaultV2.AlreadyApproved.selector);
+        vault.approveRecovery(hNext);
+        _assertNoPending();
+        assertEq(vault.approvals(0, hNext), 2);
+    }
+
+    function test_approvalsForDifferentKeysDoNotCombine() public {
+        _approve(G1, hNext);
+        _approve(G2, hThird);
+        _assertNoPending();
+        _approve(G3, hThird);
+        _assertPending(hThird, uint64(T0) + DELAY, SOURCE_GUARDIANS);
+    }
+
+    /// @dev Review focus: approvals do not survive a guardian change.
+    function test_approvalsBeforeSetGuardiansDoNotCount() public {
+        _approve(G1, hNext);
+        FixtureCase memory c = _case("set_guardians_n0", SET_GUARDIANS, abi.encode(_guardians(G1, G2, G4)));
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit GuardiansSet(_guardians(G1, G2, G4));
+        _exec(c);
+        assertEq(vault.guardians(2), G4);
+        assertEq(vault.guardianEpoch(), 1);
+        assertEq(vault.nonce(), 1);
+
+        _approve(G2, hNext);
+        _assertNoPending(); // G1's old approval is gone
+        vm.prank(G3); // removed guardian
+        vm.expectRevert(QVaultV2.NotGuardian.selector);
+        vault.approveRecovery(hNext);
+        _approve(G4, hNext);
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_GUARDIANS);
+    }
+
+    function test_setGuardiansToSameSetStillResetsApprovals() public {
+        _approve(G1, hNext);
+        _exec(_case("set_guardians_same_n0", SET_GUARDIANS, abi.encode(_guardians(G1, G2, G3))));
+        _approve(G2, hNext);
+        _assertNoPending();
+    }
+
+    /// @dev Review focus: approvals do not survive a cancel.
+    function test_approvalsBeforeCancelDoNotCount() public {
+        _approve(G1, hNext);
+        _approve(G2, hNext); // proposal
+        _exec(_case("cancel_n0", CANCEL_RECOVERY, ""));
+        _assertNoPending();
+        _approve(G3, hNext);
+        _assertNoPending(); // G1 and G2 from before the cancel do not count
+        _approve(G1, hNext); // a fresh second approval does
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_GUARDIANS);
+    }
+
+    function test_approvalsBeforeFinalizeDoNotCount() public {
+        _approve(G1, hThird);
+        _propose(0, hNext);
+        vm.warp(T0 + DELAY);
+        vault.finalizeRecovery();
+        _approve(G2, hThird);
+        _assertNoPending();
+    }
+
+    function test_nonGuardianReverts() public {
+        address[3] memory others = [address(0xBAD), address(0), address(vault)];
+        for (uint256 i; i < 3; ++i) {
+            vm.prank(others[i]);
+            vm.expectRevert(QVaultV2.NotGuardian.selector);
+            vault.approveRecovery(hNext);
+        }
+    }
+
+    function test_guardiansDisabledRefuseEveryApproval() public {
+        _exec(_case("set_guardians_none_n0", SET_GUARDIANS, abi.encode(_guardians(address(0), address(0), address(0)))));
+        address[5] memory who = [G1, G2, G3, address(0), address(0xBAD)];
+        for (uint256 i; i < who.length; ++i) {
+            vm.prank(who[i]);
+            vm.expectRevert(QVaultV2.NotGuardian.selector);
+            vault.approveRecovery(hNext);
+        }
+        // Same for a vault created without guardians.
+        QVaultV2 v = new QVaultV2(ml, wots, hMain, REC_SEED, REC_ROOT, _guardians(address(0), address(0), address(0)));
+        vm.prank(address(0));
+        vm.expectRevert(QVaultV2.NotGuardian.selector);
+        v.approveRecovery(hNext);
+    }
+
+    function test_setGuardiansBadReverts() public {
+        string[4] memory names =
+            ["set_guardians_dup_n0", "set_guardians_dup2_n0", "set_guardians_zero_n0", "set_guardians_zero2_n0"];
+        address[3][4] memory sets = [
+            _guardians(G1, G2, G1),
+            _guardians(G4, G4, G3),
+            _guardians(G1, address(0), G3),
+            _guardians(address(0), address(0), G3)
+        ];
+        for (uint256 i; i < 4; ++i) {
+            FixtureCase memory c = _case(names[i], SET_GUARDIANS, abi.encode(sets[i]));
+            vm.expectRevert(QVaultV2.BadGuardians.selector);
+            _exec(c);
+        }
+        _assertUntouched();
+        assertEq(vault.guardians(0), G1);
+        assertEq(vault.guardianEpoch(), 0);
+    }
+
+    function test_approveToBadKeyReverts() public {
+        bytes32[3] memory bad = [hUnreg, bytes32(0), hMain];
+        bytes4[3] memory errs =
+            [QVaultV2.KeyNotRegistered.selector, QVaultV2.KeyNotRegistered.selector, QVaultV2.SameKey.selector];
+        for (uint256 i; i < 3; ++i) {
+            vm.prank(G1);
+            vm.expectRevert(errs[i]);
+            vault.approveRecovery(bad[i]);
+        }
+    }
+
+    // ---------------------------------------------------------------- SetRecovery
+
+    function test_setRecoveryInstallsFreshKey() public {
+        _propose(0, hNext);
+        _exec(_case("cancel_n0", CANCEL_RECOVERY, ""));
+        SparseWotsTree rec1 = _recoveryTree("rec1");
+        (bytes32 ps1, bytes32 rt1) = rec1.key();
+        FixtureCase memory c = _case("set_recovery_rec1_n1", SET_RECOVERY, abi.encode(ps1, rt1));
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit RecoverySet(ps1, rt1);
+        _exec(c);
+        assertEq(vault.recPubSeed(), ps1);
+        assertEq(vault.recRoot(), rt1);
+        assertEq(vault.recoveryEpoch(), 1);
+        assertTrue(vault.usedRecoveryKey(keccak256(abi.encode(ps1, rt1))));
+        assertEq(vault.recoveryNonce(), 1, "SetRecovery does not move the recovery nonce");
+
+        // The old recovery key no longer signs.
+        bytes memory oldSig = _recSig(rec0, 1, hNext);
+        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vault.proposeRecovery(hNext, oldSig);
+        // The new key starts with an empty bitmap: its leaf 0 works although leaf 0 of the old key was used.
+        assertFalse(vault.isRecoveryLeafUsed(0));
+        vault.proposeRecovery(hNext, _recSig(rec1, 0, hNext));
+        assertEq(vault.recUsedBitmap(4), 1, "epoch 1 words start at 4");
+        assertEq(vault.recUsedBitmap(0), 1, "epoch 0 words untouched");
+    }
+
+    function test_setRecoveryRefusesInstalledKeys() public {
+        FixtureCase memory cur = _case("set_recovery_rec0_n0", SET_RECOVERY, abi.encode(recSeed, recRoot));
+        vm.expectRevert(QVaultV2.KeyAlreadyUsed.selector);
+        _exec(cur);
+        _assertUntouched();
+
+        SparseWotsTree rec1 = _recoveryTree("rec1");
+        (bytes32 ps1, bytes32 rt1) = rec1.key();
+        _exec(_case("set_recovery_rec1_n0", SET_RECOVERY, abi.encode(ps1, rt1)));
+        FixtureCase memory back = _case("set_recovery_rec0_n1", SET_RECOVERY, abi.encode(recSeed, recRoot));
+        vm.expectRevert(QVaultV2.KeyAlreadyUsed.selector);
+        _exec(back);
+        assertEq(vault.recPubSeed(), ps1);
+        assertEq(vault.recoveryEpoch(), 1);
+        assertEq(vault.nonce(), 1);
+    }
+
+    function test_setRecoveryRejectsZero() public {
+        SparseWotsTree rec1 = _recoveryTree("rec1");
+        (bytes32 ps1, bytes32 rt1) = rec1.key();
+        FixtureCase memory c = _case("set_recovery_zero_seed_n0", SET_RECOVERY, abi.encode(bytes32(0), rt1));
+        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
+        _exec(c);
+        c = _case("set_recovery_zero_root_n0", SET_RECOVERY, abi.encode(ps1, bytes32(0)));
+        vm.expectRevert(QVaultV2.BadRecoveryKey.selector);
+        _exec(c);
+        _assertUntouched();
+        assertEq(vault.recoveryEpoch(), 0);
+    }
+
+    /// @dev A RotateMain to the proposed key while a proposal is pending: finalize is then a no-op key change
+    /// (it does not revert, so the proposal cannot get stuck).
+    function test_finalizeAfterRotateToSameKey() public {
+        _propose(0, hNext);
+        _exec(_case("rotate_next", ROTATE_MAIN, abi.encode(hNext)));
+        vm.warp(T0 + DELAY);
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hNext);
+        _assertNoPending();
     }
 
     // ---------------------------------------------------------------- reentrancy
@@ -501,24 +1099,47 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     /// @dev Each main-key kind as a transaction would run it: the nested call gets exactly the gas a capped
     /// transaction leaves and must succeed, and the estimated transaction gas must be under the cap. Every measured
-    /// call is its own isolated transaction (cold state); state is restored between kinds. Writes gas/vault-v2.txt.
+    /// call is its own isolated transaction (cold state); state is restored between kinds. CancelRecovery is measured
+    /// with a pending proposal. Writes gas/vault-v2.txt.
     function test_gasPerKindFitsTxCap() public {
         MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
         NoReturnERC20(FIX_NR_TOKEN).mint(address(vault), 100e18);
         address[] memory tokens = new address[](2);
         (tokens[0], tokens[1]) = (FIX_TOKEN, FIX_NR_TOKEN);
+        FixtureRecoveryKey memory r1 = _fixtureRecoveryKey("rec1");
+        _propose(0, hThird); // CancelRecovery then has something to clear (no other kind depends on it)
 
-        string[4] memory names = ["eth_transfer", "erc20_transfer", "rotate_next", "migrate"];
-        string[4] memory labels = ["TransferETH", "TransferERC20", "RotateMain", "Migrate_ETH_and_2_tokens"];
-        bytes[4] memory params = [
+        string[7] memory names = [
+            "eth_transfer",
+            "erc20_transfer",
+            "rotate_next",
+            "migrate",
+            "set_recovery_rec1_n0",
+            "set_guardians_n0",
+            "cancel_n0"
+        ];
+        string[7] memory labels = [
+            "TransferETH",
+            "TransferERC20",
+            "RotateMain",
+            "Migrate_ETH_and_2_tokens",
+            "SetRecovery",
+            "SetGuardians",
+            "CancelRecovery_pending"
+        ];
+        bytes[7] memory params = [
             _ethParams(FIX_ALICE, 1.5 ether),
             abi.encode(FIX_TOKEN, FIX_ALICE, 40e18),
             abi.encode(hNext),
-            abi.encode(FIX_NEW_VAULT, tokens)
+            abi.encode(FIX_NEW_VAULT, tokens),
+            abi.encode(r1.pubSeed, r1.root),
+            abi.encode(_guardians(G1, G2, G4)),
+            bytes("")
         ];
-        uint8[4] memory kinds = [TRANSFER_ETH, TRANSFER_ERC20, ROTATE_MAIN, MIGRATE];
+        uint8[7] memory kinds =
+            [TRANSFER_ETH, TRANSFER_ERC20, ROTATE_MAIN, MIGRATE, SET_RECOVERY, SET_GUARDIANS, CANCEL_RECOVERY];
         string memory out;
-        for (uint256 i; i < 4; ++i) {
+        for (uint256 i; i < 7; ++i) {
             FixtureCase memory c = _case(names[i], kinds[i], params[i]);
             uint256 snap = vm.snapshotState();
             bytes memory cd = abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig));
@@ -533,5 +1154,52 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
             vm.revertToState(snap);
         }
         vm.writeFile("./gas/vault-v2.txt", out);
+    }
+
+    /// @dev One recovery call measured as a capped transaction would run it; returns the "name_exec/name_tx" lines.
+    function _measure(string memory label, GasMeter m, bytes memory cd) internal returns (string memory) {
+        (bool ok,, uint256 used) = m.run(address(vault), cd, _capExecGas(cd));
+        assertTrue(ok, string.concat(label, ": must succeed with the gas a capped transaction leaves"));
+        uint256 txGas = _txGas(used, cd);
+        assertLt(txGas, TX_GAS_CAP, label);
+        return string.concat(label, "_exec ", vm.toString(used), "\n", label, "_tx ", vm.toString(txGas), "\n");
+    }
+
+    /// @dev propose / approve / finalize under the EIP-7825 cap (cancel is CancelRecovery_pending in vault-v2.txt).
+    /// Writes gas/vault-v2-recovery.txt. GasMeter makes the call itself, so for approvals its code is placed at
+    /// guardian G1's address (G1 has no code) and the call reaches the vault from G1.
+    function test_gasRecoveryFitsTxCap() public {
+        string memory out;
+        uint256 snap = vm.snapshotState();
+
+        // Recovery key proposal (WOTS+ verify, one leaf, pending written).
+        bytes memory sig = _recSig(rec0, 0, hNext);
+        out = string.concat(
+            out, _measure("ProposeRecovery", meter, abi.encodeCall(QVaultV2.proposeRecovery, (hNext, sig)))
+        );
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
+
+        // Finalize at eta.
+        vm.warp(T0 + DELAY);
+        out = string.concat(out, _measure("FinalizeRecovery", meter, abi.encodeCall(QVaultV2.finalizeRecovery, ())));
+        assertEq(vault.mainKeyHash(), hNext);
+        vm.revertToState(snap);
+
+        // Guardian approvals from G1 (GasMeter code at G1): as the second approval (creates the proposal) and as the
+        // first (records only).
+        vm.etch(G1, address(meter).code);
+        GasMeter g1 = GasMeter(G1);
+        _approve(G2, hNext);
+        out = string.concat(
+            out, _measure("ApproveRecovery_second", g1, abi.encodeCall(QVaultV2.approveRecovery, (hNext)))
+        );
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_GUARDIANS);
+        vm.revertToState(snap);
+        vm.etch(G1, address(meter).code);
+        out = string.concat(
+            out, _measure("ApproveRecovery_first", g1, abi.encodeCall(QVaultV2.approveRecovery, (hNext)))
+        );
+        _assertNoPending();
+        vm.writeFile("./gas/vault-v2-recovery.txt", out);
     }
 }
