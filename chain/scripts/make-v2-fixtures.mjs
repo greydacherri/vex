@@ -1,5 +1,6 @@
-// Generates chain/test/vectors/v2-fixtures.json (QVaultV2.t.sol) and chain/test/vectors/v2-invariant-fixtures.json
-// (QVaultV2.invariant.t.sol): ML-DSA-65 keys and signatures for the exact action digests those tests produce.
+// Generates chain/test/vectors/v2-fixtures.json (QVaultV2.t.sol), chain/test/vectors/v2-invariant-fixtures.json
+// (QVaultV2.invariant.t.sol) and chain/test/vectors/v2-roles-invariant-fixtures.json (QVaultV2Roles.invariant.t.sol):
+// ML-DSA-65 keys and signatures for the exact action digests those tests produce.
 // Solidity cannot sign ML-DSA and the tests do not use ffi, so the signatures are precomputed here. Every case is
 // computed independently of the contract, from the formula in the plan:
 //
@@ -47,14 +48,20 @@ const D1 = '0x000000000000000000000000000000000000da01'; // daily keys (ordinary
 const D2 = '0x000000000000000000000000000000000000da02';
 const DAILY_REENTER = '0x7100000000000000000000000000000000000008'; // daily-key contract that re-enters dailySpend
 const CB_TOKEN = '0x7100000000000000000000000000000000000009'; // ERC-20 that calls the recipient back on transfer
+const AGENT_REENTER = '0x710000000000000000000000000000000000000a'; // agent contract that re-enters agentSpend
+const A1 = '0x000000000000000000000000000000000000a901'; // agents (ordinary addresses, pranked in the tests)
+const A2 = '0x000000000000000000000000000000000000a902';
+const BOB = '0x0000000000000000000000000000000000000b0b'; // further agent recipients
+const CAROL = '0x000000000000000000000000000000000000ca01';
 const ZERO = '0x0000000000000000000000000000000000000000';
-const ETH = ZERO; // the daily key's token address for ETH
+const ETH = ZERO; // the daily key's and agents' token address for ETH
 
-// Kinds 8-9 are not defined yet: the vault refuses them as unknown.
 const KIND = {
   TransferETH: 0, TransferERC20: 1, RotateMain: 2, Migrate: 3, SetRecovery: 4, SetGuardians: 5, CancelRecovery: 6,
-  SetDailyKey: 7, SetSentinel: 10, Unfreeze: 11,
+  SetDailyKey: 7, SetAgent: 8, RevokeAgent: 9, SetSentinel: 10, Unfreeze: 11,
 };
+const T0 = 1_700_000_000n; // block.timestamp at the start of QVaultV2.t.sol and of the roles invariant test
+const DAY = 86_400n;
 const ETHER = 10n ** 18n;
 
 // ── Minimal ABI encoding (static words, dynamic address[] / uint256[]) ─────────────────────────────────
@@ -85,6 +92,10 @@ const encAddrAddrArrayUintArray = (a, list, nums) =>
     uint(list.length), ...list.map(address),
     uint(nums.length), ...nums.map(uint),
   );
+// abi.encode(address, address, address[], uint256, uint64): head = (address, address, offset 0xa0, uint256, uint64),
+// then the array tail (length, items).
+const encAgent = (agent, token, list, limit, expiry) =>
+  concat(address(agent), address(token), uint(160), uint(limit), uint(expiry), uint(list.length), ...list.map(address));
 
 const P = {
   TransferETH: (to, amount) => concat(address(to), uint(amount)),
@@ -98,6 +109,11 @@ const P = {
   },
   CancelRecovery: () => Buffer.alloc(0),
   SetDailyKey: (key, tokens, limits) => encAddrAddrArrayUintArray(key, tokens, limits),
+  SetAgent: (agent, token, recipients, limit, expiry) => {
+    if (BigInt(expiry) >= 1n << 64n) throw new Error('expiry must fit uint64');
+    return encAgent(agent, token, recipients, limit, expiry);
+  },
+  RevokeAgent: (agent) => address(agent),
   SetSentinel: (s) => address(s),
   Unfreeze: () => Buffer.alloc(0),
 };
@@ -179,6 +195,22 @@ const tokenAt = (prefix, i) => '0x' + '0'.repeat(36) + prefix + i.toString(16).p
 const DAILY_8 = [ETH, TOKEN, NR_TOKEN, CB_TOKEN, ...[1, 2, 3, 4].map((i) => tokenAt('71', i))];
 const DAILY_8_OTHER = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => tokenAt('72', i));
 const DAILY_8_LIMITS = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => BigInt(i) * ETHER);
+
+// ── Agent policies (kinds 8-9) ────────────────────────────────────────────────────────────────────
+//   AGENT_A    A1 may send 50 TOKEN per day to ALICE or BOB until EXP
+//   AGENT_ETH  A2 may send 1 ETH per day to ALICE until EXP
+//   SLOT(i)    agent 0xa910 + i may send (i + 1) TOKEN per day to ALICE (slots 0-7 fill the eight places; 8 is a ninth)
+//   R8 / R8_OTHER  eight recipients (the maximum) and eight others; R9 one too many
+const EXP = T0 + 30n * DAY;
+const AGENT_A = [A1, TOKEN, [ALICE, BOB], 50n * ETHER, EXP];
+const AGENT_ETH = [A2, ETH, [ALICE], ETHER, EXP];
+const slotAgent = (i) => '0x' + '0'.repeat(36) + (0xa910 + i).toString(16);
+const SLOT = (i) => [slotAgent(i), TOKEN, [ALICE], BigInt(i + 1) * ETHER, EXP];
+const R8 = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => tokenAt('ac', i));
+const R8_OTHER = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => tokenAt('ad', i));
+const R9 = [...R8, ALICE];
+const setAgent = (nonce, ...policy) => ({ key: 'main', nonce, kind: KIND.SetAgent, params: P.SetAgent(...policy) });
+const revokeAgent = (nonce, agent) => ({ key: 'main', nonce, kind: KIND.RevokeAgent, params: P.RevokeAgent(agent) });
 
 // ── Cases: { key, nonce, kind, params } ─────────────────────────────────────────────────────────
 const CASES = {
@@ -266,6 +298,45 @@ const CASES = {
   // Freeze interplay: sentinel S1 at nonce 1 (after daily_a_n0), Unfreeze at nonce 2.
   set_sentinel_n1: { key: 'main', nonce: 1, kind: KIND.SetSentinel, params: P.SetSentinel(S1) },
   unfreeze_n2: { key: 'main', nonce: 2, kind: KIND.Unfreeze, params: P.Unfreeze() },
+  // Daily key at the vault's own address: a dead role, refused (BadPolicy).
+  daily_bad_self_n0: { key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(VAULT, [ETH], [ETHER]) },
+  // Agents (kinds 8-9).
+  agent_a_n0: setAgent(0, ...AGENT_A),
+  agent_a_n1: setAgent(1, ...AGENT_A),
+  agent_a_n2: setAgent(2, ...AGENT_A),
+  agent_eth_n0: setAgent(0, ...AGENT_ETH),
+  agent_eth_n1: setAgent(1, ...AGENT_ETH),
+  agent_eth_n2: setAgent(2, ...AGENT_ETH),
+  agent_a_carol_n1: setAgent(1, A1, TOKEN, [CAROL], 50n * ETHER, EXP),
+  agent_a_low_n1: setAgent(1, A1, TOKEN, [ALICE, BOB], 10n * ETHER, EXP),
+  agent_a_as_eth_n1: setAgent(1, A1, ETH, [ALICE], ETHER, EXP),
+  agent_min_exp_n0: setAgent(0, A1, TOKEN, [ALICE], 50n * ETHER, T0 + 1n),
+  revoke_a1_n0: revokeAgent(0, A1),
+  revoke_a1_n1: revokeAgent(1, A1),
+  revoke_a1_n2: revokeAgent(2, A1),
+  // Eight agents fill every place; a ninth is refused until a revoke frees one; re-setting a listed agent is fine.
+  ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => [`agent_slot${i}_n${i}`, setAgent(i, ...SLOT(i))])),
+  agent_slot8_n9: setAgent(9, ...SLOT(8)),
+  agent_slot0_again_n8: setAgent(8, slotAgent(0), ETH, [BOB], ETHER, EXP),
+  revoke_slot3_n8: revokeAgent(8, slotAgent(3)),
+  // An agent contract that pays itself and re-enters agentSpend (ETH receive hook, token callback).
+  agent_reenter_eth_n0: setAgent(0, AGENT_REENTER, ETH, [AGENT_REENTER], ETHER, EXP),
+  agent_reenter_cb_n0: setAgent(0, AGENT_REENTER, CB_TOKEN, [AGENT_REENTER], 50n * ETHER, EXP),
+  // Eight recipients (the maximum), then eight others (the replacement clears 8, writes 8).
+  agent_8r_n0: setAgent(0, A1, TOKEN, R8, 50n * ETHER, EXP),
+  agent_8r_other_n1: setAgent(1, A1, TOKEN, R8_OTHER, 50n * ETHER, EXP),
+  // Refused agent policies (BadPolicy), each validly signed at nonce 0.
+  agent_bad_exp_now_n0: setAgent(0, A1, TOKEN, [ALICE], ETHER, T0),
+  agent_bad_exp_past_n0: setAgent(0, A1, TOKEN, [ALICE], ETHER, T0 - 1n),
+  agent_bad_exp_zero_n0: setAgent(0, A1, TOKEN, [ALICE], ETHER, 0n),
+  agent_bad_zero_rcpt_n0: setAgent(0, A1, TOKEN, [ALICE, ZERO], ETHER, EXP),
+  agent_bad_vault_rcpt_n0: setAgent(0, A1, TOKEN, [ALICE, VAULT], ETHER, EXP),
+  agent_bad_dup_rcpt_n0: setAgent(0, A1, TOKEN, [ALICE, BOB, ALICE], ETHER, EXP),
+  agent_bad_no_rcpt_n0: setAgent(0, A1, TOKEN, [], ETHER, EXP),
+  agent_bad_9_rcpt_n0: setAgent(0, A1, TOKEN, R9, ETHER, EXP),
+  agent_bad_zero_limit_n0: setAgent(0, A1, TOKEN, [ALICE], 0n, EXP),
+  agent_bad_zero_agent_n0: setAgent(0, ZERO, TOKEN, [ALICE], ETHER, EXP),
+  agent_bad_self_agent_n0: setAgent(0, VAULT, TOKEN, [ALICE], ETHER, EXP),
 };
 
 // ── Recovery digests computed from the formula (checked against vault.recoveryDigest) ─────────────
@@ -366,3 +437,61 @@ const inv = {
 };
 writeFileSync(new URL('../test/vectors/v2-invariant-fixtures.json', import.meta.url), JSON.stringify(inv, null, 1) + '\n');
 console.log(`wrote v2-invariant-fixtures.json: ${Object.keys(inv.cases).length} cases`);
+
+// ── Roles invariant test (v2-roles-invariant-fixtures.json). Setup (main key, nonces 0-3): sentinel S1, then
+// ROLES_ACTIONS 4, 8 and 10 (daily key D1, agent A1 on TOKEN, agent A2 on ETH), so every run starts with live roles.
+// Then, for each of the two main keys (guardian recovery swaps main <-> next, without touching the nonce) and each
+// nonce ROLES_FIRST..ROLES_FIRST + ROLES_NONCES - 1, the ROLES_ACTIONS below. Stored as flat arrays (one JSON parse
+// each), index (keyIndex * ROLES_NONCES + nonce - ROLES_FIRST) * ROLES_ACTIONS + action.
+const ROLES_SETUP_ACTIONS = [4, 8, 10];
+const ROLES_FIRST = 1 + ROLES_SETUP_ACTIONS.length;
+const ROLES_NONCES = 10;
+const ROLES_KEYS = ['main', 'next'];
+const FAR = T0 + 1000n * DAY;
+const SHORT = T0 + 4n * DAY; // A2 expires during a run
+const ROLES_ACTIONS = [
+  [KIND.TransferETH, P.TransferETH(ALICE, ETHER / 20n)],
+  [KIND.TransferERC20, P.TransferERC20(TOKEN, ALICE, 5n * ETHER)],
+  [KIND.Migrate, P.Migrate(NEW_VAULT, [TOKEN])],
+  [KIND.Unfreeze, P.Unfreeze()],
+  [KIND.SetDailyKey, P.SetDailyKey(D1, [ETH, TOKEN], [ETHER, 50n * ETHER])],
+  [KIND.SetDailyKey, P.SetDailyKey(D1, [ETH], [ETHER / 4n])], // same key, lower ETH limit, no TOKEN limit
+  [KIND.SetDailyKey, P.SetDailyKey(D2, [ETH, TOKEN], [ETHER / 2n, 20n * ETHER])],
+  [KIND.SetDailyKey, P.SetDailyKey(ZERO, [], [])],
+  [KIND.SetAgent, P.SetAgent(A1, TOKEN, [ALICE, BOB], 30n * ETHER, FAR)],
+  [KIND.SetAgent, P.SetAgent(A1, ETH, [ALICE], (4n * ETHER) / 10n, FAR)], // same agent, other token
+  [KIND.SetAgent, P.SetAgent(A2, ETH, [BOB, CAROL], (3n * ETHER) / 10n, SHORT)],
+  [KIND.RevokeAgent, P.RevokeAgent(A1)],
+  [KIND.RevokeAgent, P.RevokeAgent(A2)],
+];
+const rolesSetup = { 0: { key: 'main', nonce: 0, kind: KIND.SetSentinel, params: P.SetSentinel(S1) } };
+for (const [i, a] of ROLES_SETUP_ACTIONS.entries()) {
+  const [kind, params] = ROLES_ACTIONS[a];
+  rolesSetup[i + 1] = { key: 'main', nonce: i + 1, kind, params };
+}
+const rolesTable = {};
+for (const [k, key] of ROLES_KEYS.entries()) {
+  for (let i = 0; i < ROLES_NONCES; i++) {
+    for (const [a, [kind, params]] of ROLES_ACTIONS.entries()) {
+      rolesTable[`${(k * ROLES_NONCES + i) * ROLES_ACTIONS.length + a}`] = { key, nonce: ROLES_FIRST + i, kind, params };
+    }
+  }
+}
+const rolesSigned = signCases(rolesTable);
+const rolesCount = ROLES_KEYS.length * ROLES_NONCES * ROLES_ACTIONS.length;
+const flat = (field) => Array.from({ length: rolesCount }, (_, i) => rolesSigned[`${i}`][field]);
+const roles = {
+  ...common,
+  layout: 'index = (keyIndex * nonces + nonce - firstNonce) * actions + action',
+  firstNonce: ROLES_FIRST,
+  nonces: ROLES_NONCES,
+  actions: ROLES_ACTIONS.length,
+  mainKeys: ROLES_KEYS,
+  setupActions: ROLES_SETUP_ACTIONS,
+  setup: Object.values(signCases(rolesSetup)),
+  kinds: flat('kind'),
+  params: flat('params'),
+  sigs: flat('sig'),
+};
+writeFileSync(new URL('../test/vectors/v2-roles-invariant-fixtures.json', import.meta.url), JSON.stringify(roles, null, 1) + '\n');
+console.log(`wrote v2-roles-invariant-fixtures.json: ${rolesCount} cases + ${roles.setup.length} setup cases`);

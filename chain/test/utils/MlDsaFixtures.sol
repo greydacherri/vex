@@ -15,6 +15,8 @@ abstract contract MlDsaFixtures {
     string internal constant FIXTURES = "test/vectors/v2-fixtures.json";
     /// @dev Main-key cases for the invariant test (same layout, same environment).
     string internal constant INV_FIXTURES = "test/vectors/v2-invariant-fixtures.json";
+    /// @dev Main-key cases for the roles invariant test (flat arrays; see make-v2-fixtures.mjs).
+    string internal constant ROLES_INV_FIXTURES = "test/vectors/v2-roles-invariant-fixtures.json";
 
     /// @dev The environment the fixtures were signed for (must match make-v2-fixtures.mjs).
     uint256 internal constant FIX_CHAIN_ID = 46630;
@@ -40,6 +42,13 @@ abstract contract MlDsaFixtures {
     address internal constant FIX_D2 = address(0xDA02);
     address internal constant FIX_DAILY_REENTER = 0x7100000000000000000000000000000000000008;
     address internal constant FIX_CB_TOKEN = 0x7100000000000000000000000000000000000009;
+    /// @dev Agents the SetAgent / RevokeAgent fixtures name (ordinary addresses), further recipients, and an agent
+    /// contract that re-enters agentSpend.
+    address internal constant FIX_A1 = address(0xA901);
+    address internal constant FIX_A2 = address(0xA902);
+    address internal constant FIX_BOB = address(0xB0B);
+    address internal constant FIX_CAROL = address(0xCA01);
+    address internal constant FIX_AGENT_REENTER = 0x710000000000000000000000000000000000000a;
 
     struct FixtureCase {
         string key; // name of the signing key in .keys

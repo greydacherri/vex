@@ -89,8 +89,47 @@ contract ReentrantDailyKey {
     }
 }
 
-/// @notice QVaultV2: main-key path (kinds 0-7, 10-11), recovery key, guardians, the 48-hour delay, the sentinel
-/// freeze and the daily key.
+/// @notice An agent that is a contract: it pays itself, and from its ETH `receive` hook or its token callback
+/// (CallbackERC20) re-enters agentSpend once, recording the outcome.
+contract ReentrantAgent {
+    QVaultV2 public vault;
+    address public reToken;
+    uint256 public reAmount;
+    bool public attempted;
+    bool public reentrySucceeded;
+    bytes public reentryError;
+
+    function arm(QVaultV2 v, address token, uint256 amount) external {
+        vault = v;
+        reToken = token;
+        reAmount = amount;
+    }
+
+    function spend(address token, uint256 amount) external {
+        vault.agentSpend(token, address(this), amount);
+    }
+
+    function _reenter() internal {
+        if (attempted) return;
+        attempted = true;
+        try vault.agentSpend(reToken, address(this), reAmount) {
+            reentrySucceeded = true;
+        } catch (bytes memory e) {
+            reentryError = e;
+        }
+    }
+
+    receive() external payable {
+        _reenter();
+    }
+
+    function onTokenReceived(address, uint256) external {
+        _reenter();
+    }
+}
+
+/// @notice QVaultV2: main-key path (kinds 0-11), recovery key, guardians, the 48-hour delay, the sentinel freeze, the
+/// daily key and agent keys.
 ///
 /// Signatures come from test/vectors/v2-fixtures.json (scripts/make-v2-fixtures.mjs), signed in JS for a vault at
 /// FIX_VAULT on chain FIX_CHAIN_ID. The vault is placed there with deployCodeTo and every contract a fixture's params
@@ -110,6 +149,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     uint8 constant SET_GUARDIANS = 5;
     uint8 constant CANCEL_RECOVERY = 6;
     uint8 constant SET_DAILY_KEY = 7;
+    uint8 constant SET_AGENT = 8;
+    uint8 constant REVOKE_AGENT = 9;
     uint8 constant SET_SENTINEL = 10;
     uint8 constant UNFREEZE = 11;
     uint64 constant DELAY = 48 hours;
@@ -142,6 +183,9 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     event Unfrozen();
     event DailyKeySet(address key);
     event DailySpent(address token, address to, uint256 amount);
+    event AgentSet(address agent, address token, uint256 dailyLimit, uint64 expiry);
+    event AgentRevoked(address agent);
+    event AgentSpent(address agent, address to, uint256 amount);
 
     MlDsa65Verifier ml;
     WotsMerkleVerifier wots;
@@ -192,6 +236,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         vm.etch(FIX_REJECT, address(new RejectingReceiverV2()).code);
         vm.etch(FIX_CB_TOKEN, address(new CallbackERC20()).code);
         vm.etch(FIX_DAILY_REENTER, address(new ReentrantDailyKey()).code);
+        vm.etch(FIX_AGENT_REENTER, address(new ReentrantAgent()).code);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -618,12 +663,16 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_unknownKindReverts() public {
         FixtureCase memory c = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
-        // Kinds 0-7 and 10-11 exist; 8-9 (not yet defined) and anything above 11 are unknown, checked before the key
-        // and the signature.
-        uint8[6] memory kinds = [uint8(8), 9, 12, 13, 128, 255];
+        // Kinds 0-11 exist; anything above 11 is unknown, checked before the key and the signature.
+        uint8[5] memory kinds = [uint8(12), 13, 64, 128, 255];
         for (uint256 i; i < kinds.length; ++i) {
             vm.expectRevert(abi.encodeWithSelector(QVaultV2.UnknownKind.selector, kinds[i]));
             vault.execute(kinds[i], c.params, pkMain, c.sig);
+        }
+        // Kinds 8 and 9 pass the gate: the signature (made for kind 0) is checked and fails.
+        for (uint8 k = 8; k <= 9; ++k) {
+            vm.expectRevert(QVaultV2.InvalidSignature.selector);
+            vault.execute(k, c.params, pkMain, c.sig);
         }
         _assertUntouched();
     }
@@ -1474,8 +1523,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         vm.expectRevert(QVaultV2.Frozen.selector);
         vault.execute(MIGRATE, c.params, bytes(""), bytes(""));
         // The kind gate comes first.
-        vm.expectRevert(abi.encodeWithSelector(QVaultV2.UnknownKind.selector, uint8(8)));
-        vault.execute(8, c.params, pkNext, byNext.sig);
+        vm.expectRevert(abi.encodeWithSelector(QVaultV2.UnknownKind.selector, uint8(12)));
+        vault.execute(12, c.params, pkNext, byNext.sig);
         // Non-spend kinds are not gated by the freeze: the key check applies.
         FixtureCase memory u = _case("unfreeze_by_next_n1", UNFREEZE, "");
         vm.expectRevert(QVaultV2.WrongKey.selector);
@@ -1968,6 +2017,541 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         }
     }
 
+    /// @dev Review fix (Task 2): D1 -> disabled (0, [], []) -> D1 again the same day finds D1's spends still counted.
+    function test_dailyDisableThenSameKeyKeepsSpent() public {
+        _setDailyA();
+        _dspend(FIX_D1, ETH, FIX_ALICE, 0.75 ether);
+        _dspend(FIX_D1, FIX_TOKEN, FIX_ALICE, 20e18);
+        _exec(_case("daily_off_n1", SET_DAILY_KEY, abi.encode(address(0), new address[](0), new uint256[](0))));
+        assertEq(vault.dailySpent(ETH), 0, "no key, nothing spent");
+        _exec(_case("daily_a_n2", SET_DAILY_KEY, _dailyA(FIX_D1)));
+        assertEq(vault.dailySpent(ETH), 0.75 ether);
+        assertEq(vault.dailySpent(FIX_TOKEN), 20e18);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 0.25 ether + 1, _overLimit(0.25 ether));
+        _dspend(FIX_D1, ETH, FIX_ALICE, 0.25 ether);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _overLimit(0));
+        assertEq(FIX_ALICE.balance, 1 ether);
+    }
+
+    /// @dev Review fix (Task 2): the vault itself as the daily key is a dead role (the vault never calls dailySpend):
+    /// refused as BadPolicy. (The vault as an agent: test_setAgentBadPolicy.)
+    function test_setDailyKeyToVaultRefused() public {
+        FixtureCase memory c =
+            _case("daily_bad_self_n0", SET_DAILY_KEY, abi.encode(address(vault), _addrs(ETH), _nums(1 ether)));
+        vm.expectRevert(QVaultV2.BadPolicy.selector);
+        _exec(c);
+        _assertUntouched();
+        assertEq(vault.dailyKey(), address(0));
+    }
+
+    // ---------------------------------------------------------------- agents (kinds 8-9, agentSpend)
+
+    uint64 constant EXP = uint64(T0 + 30 days);
+
+    /// @dev Policy AGENT_A of the fixtures: FIX_A1 may send 50 TOKEN per day to ALICE or BOB until EXP.
+    function _agentA() internal pure returns (bytes memory) {
+        return abi.encode(FIX_A1, FIX_TOKEN, _addrs(FIX_ALICE, FIX_BOB), uint256(50e18), EXP);
+    }
+
+    /// @dev Policy AGENT_ETH: FIX_A2 may send 1 ETH per day to ALICE until EXP.
+    function _agentEth() internal pure returns (bytes memory) {
+        return abi.encode(FIX_A2, ETH, _addrs(FIX_ALICE), uint256(1 ether), EXP);
+    }
+
+    function _slot(uint256 i) internal pure returns (address) {
+        return address(uint160(0xA910 + i));
+    }
+
+    /// @dev SLOT(i): agent 0xa910 + i may send (i + 1) TOKEN per day to ALICE until EXP.
+    function _slotPolicy(uint256 i) internal pure returns (bytes memory) {
+        return abi.encode(_slot(i), FIX_TOKEN, _addrs(FIX_ALICE), (i + 1) * 1 ether, EXP);
+    }
+
+    /// @dev Recipient lists R8 (0x..ac01-ac08) and R8_OTHER (0x..ad01-ad08) of the generator.
+    function _r8(bool other) internal pure returns (address[] memory r) {
+        r = new address[](8);
+        for (uint256 i; i < 8; ++i) {
+            r[i] = address(uint160((other ? 0xAD00 : 0xAC00) + i + 1));
+        }
+    }
+
+    /// @dev Installs AGENT_A (nonce 0 -> 1) and funds the vault with 100 TOKEN (ETH: 10 from setUp).
+    function _setAgentA() internal {
+        _exec(_case("agent_a_n0", SET_AGENT, _agentA()));
+        MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
+    }
+
+    function _aspend(address agent, address token, address to, uint256 amount) internal {
+        vm.prank(agent);
+        vault.agentSpend(token, to, amount);
+    }
+
+    function _aspendReverts(address agent, address token, address to, uint256 amount, bytes memory err) internal {
+        vm.prank(agent);
+        vm.expectRevert(err);
+        vault.agentSpend(token, to, amount);
+    }
+
+    function _assertPolicy(address agent, address token, uint256 limit, uint64 expiry, address[] memory r)
+        internal
+        view
+    {
+        (address t, uint256 l, uint64 e, address[] memory rr) = vault.agentPolicy(agent);
+        assertEq(t, token, "policy token");
+        assertEq(l, limit, "policy limit");
+        assertEq(e, expiry, "policy expiry");
+        assertEq(rr, r, "policy recipients");
+    }
+
+    function _assertAgents(address[] memory expected) internal view {
+        assertEq(vault.agents(), expected, "agents()");
+    }
+
+    function test_setAgent() public {
+        FixtureCase memory c = _case("agent_a_n0", SET_AGENT, _agentA());
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit Executed(0, SET_AGENT);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit AgentSet(FIX_A1, FIX_TOKEN, 50e18, EXP);
+        _exec(c);
+        _assertPolicy(FIX_A1, FIX_TOKEN, 50e18, EXP, _addrs(FIX_ALICE, FIX_BOB));
+        _assertAgents(_addrs(FIX_A1));
+        assertEq(vault.agentSpent(FIX_A1), 0);
+        assertEq(vault.nonce(), 1);
+        assertEq(vault.guardianEpoch(), 0, "SetAgent does not touch recovery");
+        assertEq(vault.dailyKey(), address(0), "SetAgent does not touch the daily key");
+        assertEq(address(vault).balance, 10 ether);
+        // Anyone else has no policy.
+        _assertPolicy(FIX_A2, address(0), 0, 0, new address[](0));
+        assertEq(vault.agentSpent(FIX_A2), 0);
+    }
+
+    /// @dev Review focus: two spends in one day reach the agent's limit exactly; one wei more is refused. ERC-20
+    /// agent and ETH agent, each with its own counter; no nonce consumed.
+    function test_agentSpendUpToLimit() public {
+        _setAgentA();
+        _exec(_case("agent_eth_n1", SET_AGENT, _agentEth()));
+        _assertAgents(_addrs(FIX_A1, FIX_A2));
+        address[2] memory agents = [FIX_A1, FIX_A2];
+        address[2] memory tokens = [FIX_TOKEN, ETH];
+        address[2] memory second = [FIX_BOB, FIX_ALICE];
+        uint256[2] memory limits = [uint256(50e18), 1 ether];
+        for (uint256 i; i < 2; ++i) {
+            (address ag, address tk, uint256 lim) = (agents[i], tokens[i], limits[i]);
+            uint256 first = lim / 4;
+            vm.expectEmit(false, false, false, true, address(vault));
+            emit AgentSpent(ag, FIX_ALICE, first);
+            _aspend(ag, tk, FIX_ALICE, first);
+            assertEq(vault.agentSpent(ag), first);
+            _aspendReverts(ag, tk, second[i], lim - first + 1, _overLimit(lim - first));
+            _aspend(ag, tk, second[i], lim - first);
+            assertEq(vault.agentSpent(ag), lim);
+            _aspendReverts(ag, tk, FIX_ALICE, 1, _overLimit(0));
+        }
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 12.5e18);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_BOB), 37.5e18);
+        assertEq(FIX_ALICE.balance, 1 ether);
+        assertEq(address(vault).balance, 9 ether);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 50e18);
+        assertEq(vault.nonce(), 2, "agentSpend consumes no nonce");
+    }
+
+    /// @dev Review focus: an agent cannot spend any token but its own (ETH included).
+    function test_agentWrongToken() public {
+        _setAgentA();
+        CallbackERC20(FIX_CB_TOKEN).mint(address(vault), 100e18);
+        address[4] memory others = [ETH, FIX_NR_TOKEN, FIX_CB_TOKEN, FIX_NOCODE];
+        for (uint256 i; i < others.length; ++i) {
+            _aspendReverts(FIX_A1, others[i], FIX_ALICE, 1, _bytes4(QVaultV2.WrongToken.selector));
+        }
+        // The ETH agent cannot spend TOKEN either.
+        _exec(_case("agent_eth_n1", SET_AGENT, _agentEth()));
+        _aspendReverts(FIX_A2, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.WrongToken.selector));
+        assertEq(vault.agentSpent(FIX_A1), 0);
+        assertEq(vault.agentSpent(FIX_A2), 0);
+        assertEq(address(vault).balance, 10 ether);
+        assertEq(CallbackERC20(FIX_CB_TOKEN).balanceOf(address(vault)), 100e18);
+    }
+
+    /// @dev Review focus: an agent cannot pay anyone outside its recipient list; zero / the vault as recipient and a
+    /// zero amount are refused as for the daily key.
+    function test_agentRecipientNotAllowed() public {
+        _setAgentA();
+        address[6] memory outsiders = [FIX_CAROL, G1, FIX_A1, FIX_D1, FIX_S1, address(this)];
+        for (uint256 i; i < outsiders.length; ++i) {
+            _aspendReverts(FIX_A1, FIX_TOKEN, outsiders[i], 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
+        }
+        _aspendReverts(FIX_A1, FIX_TOKEN, address(0), 1, _bytes4(QVaultV2.BadRecipient.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, address(vault), 1, _bytes4(QVaultV2.BadRecipient.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 0, _bytes4(QVaultV2.BadPolicy.selector));
+        assertEq(vault.agentSpent(FIX_A1), 0);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 100e18);
+    }
+
+    /// @dev Review focus: block.timestamp < expiry to spend. At expiry and after: AgentExpired. An expired agent keeps
+    /// its place (and its listing) until the main key revokes it.
+    function test_agentExpiry() public {
+        _setAgentA();
+        vm.warp(EXP - 1);
+        _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 1e18);
+        vm.warp(EXP);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.AgentExpired.selector));
+        vm.warp(uint256(EXP) + 365 days);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.AgentExpired.selector));
+        _assertAgents(_addrs(FIX_A1));
+        _assertPolicy(FIX_A1, FIX_TOKEN, 50e18, EXP, _addrs(FIX_ALICE, FIX_BOB));
+        _exec(_case("revoke_a1_n1", REVOKE_AGENT, abi.encode(FIX_A1)));
+        assertEq(vault.agents().length, 0);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 1e18);
+    }
+
+    /// @dev The earliest expiry SetAgent accepts is block.timestamp + 1: the agent can spend in that block only.
+    function test_agentMinimalExpiry() public {
+        MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
+        _exec(
+            _case(
+                "agent_min_exp_n0",
+                SET_AGENT,
+                abi.encode(FIX_A1, FIX_TOKEN, _addrs(FIX_ALICE), uint256(50e18), uint64(T0 + 1))
+            )
+        );
+        _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 1e18);
+        vm.warp(T0 + 1);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.AgentExpired.selector));
+    }
+
+    /// @dev Review focus: after RevokeAgent the agent is gone: NotAgent, removed from agents(), empty policy.
+    /// Revoking an address that is not an agent (never set, or already revoked) is refused as NotAgent.
+    function test_agentRevoked() public {
+        _setAgentA();
+        _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 10e18);
+        FixtureCase memory c = _case("revoke_a1_n1", REVOKE_AGENT, abi.encode(FIX_A1));
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit Executed(1, REVOKE_AGENT);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit AgentRevoked(FIX_A1);
+        _exec(c);
+        assertEq(vault.agents().length, 0);
+        _assertPolicy(FIX_A1, address(0), 0, 0, new address[](0));
+        assertEq(vault.agentSpent(FIX_A1), 0, "no policy, nothing to report");
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+        _aspendReverts(FIX_A1, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+
+        FixtureCase memory again = _case("revoke_a1_n2", REVOKE_AGENT, abi.encode(FIX_A1));
+        vm.expectRevert(QVaultV2.NotAgent.selector);
+        _exec(again);
+        assertEq(vault.nonce(), 2);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 10e18);
+    }
+
+    function test_revokeNonAgentReverts() public {
+        FixtureCase memory c = _case("revoke_a1_n0", REVOKE_AGENT, abi.encode(FIX_A1));
+        vm.expectRevert(QVaultV2.NotAgent.selector);
+        _exec(c);
+        _assertUntouched();
+    }
+
+    function test_agentSpendWrongCaller() public {
+        // No agents by default: nobody, not even address(0), can spend.
+        address[4] memory none = [FIX_A1, address(0), FIX_ALICE, address(this)];
+        for (uint256 i; i < none.length; ++i) {
+            _aspendReverts(none[i], ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+            _aspendReverts(none[i], FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+        }
+        _setAgentA();
+        _setDailyA_n1();
+        address[8] memory others = [FIX_A2, FIX_ALICE, G1, FIX_S1, FIX_D1, address(vault), address(this), address(0)];
+        for (uint256 i; i < others.length; ++i) {
+            _aspendReverts(others[i], FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+        }
+        // ...and the agent is not the daily key.
+        _dspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 100e18);
+    }
+
+    function _setDailyA_n1() internal {
+        _exec(_case("daily_a_n1", SET_DAILY_KEY, _dailyA(FIX_D1)));
+    }
+
+    /// @dev Review focus: the agent's day is block.timestamp / 1 days, as for the daily key.
+    function test_agentLimitResetsAtDayBoundary() public {
+        _setAgentA();
+        uint256 boundary = _nextDayStart();
+        _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 50e18);
+        vm.warp(boundary - 1);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _overLimit(0));
+        vm.warp(boundary);
+        assertEq(vault.agentSpent(FIX_A1), 0);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_BOB, 50e18 + 1, _overLimit(50e18));
+        _aspend(FIX_A1, FIX_TOKEN, FIX_BOB, 50e18);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _overLimit(0));
+        vm.warp(boundary + 1 days - 1);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _overLimit(0));
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 50e18);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_BOB), 50e18);
+    }
+
+    /// @dev Review focus: re-setting the SAME agent (same policy, lower limit, or after a revoke) keeps today's
+    /// spent amount; a lower limit than what was already spent leaves nothing (no underflow).
+    function test_resetSameAgentKeepsSpent() public {
+        _setAgentA();
+        _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 30e18);
+        uint256 snap = vm.snapshotState();
+
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit AgentSet(FIX_A1, FIX_TOKEN, 50e18, EXP);
+        _exec(_case("agent_a_n1", SET_AGENT, _agentA()));
+        _assertAgents(_addrs(FIX_A1)); // listed once
+        assertEq(vault.agentSpent(FIX_A1), 30e18);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 20e18 + 1, _overLimit(20e18));
+        _aspend(FIX_A1, FIX_TOKEN, FIX_BOB, 20e18);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _overLimit(0));
+        vm.revertToState(snap);
+
+        _exec(
+            _case(
+                "agent_a_low_n1",
+                SET_AGENT,
+                abi.encode(FIX_A1, FIX_TOKEN, _addrs(FIX_ALICE, FIX_BOB), uint256(10e18), EXP)
+            )
+        );
+        assertEq(vault.agentSpent(FIX_A1), 30e18);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _overLimit(0));
+        vm.warp(_nextDayStart());
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 10e18 + 1, _overLimit(10e18));
+        _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 10e18);
+        vm.revertToState(snap);
+
+        // Revoke, then set again the same day: the spends of today still count.
+        _exec(_case("revoke_a1_n1", REVOKE_AGENT, abi.encode(FIX_A1)));
+        _exec(_case("agent_a_n2", SET_AGENT, _agentA()));
+        assertEq(vault.agentSpent(FIX_A1), 30e18);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 20e18 + 1, _overLimit(20e18));
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 30e18);
+    }
+
+    /// @dev Re-setting an agent replaces its policy wholesale: old recipients are gone (no stale entries); a token
+    /// change leaves each token's counter where it was (spent is kept per agent, token and day), so switching back
+    /// the same day finds the earlier spends still counted.
+    function test_resetAgentReplacesPolicyWholesale() public {
+        _setAgentA();
+        _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 30e18);
+        uint256 snap = vm.snapshotState();
+
+        _exec(
+            _case("agent_a_carol_n1", SET_AGENT, abi.encode(FIX_A1, FIX_TOKEN, _addrs(FIX_CAROL), uint256(50e18), EXP))
+        );
+        _assertPolicy(FIX_A1, FIX_TOKEN, 50e18, EXP, _addrs(FIX_CAROL));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_BOB, 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_CAROL, 20e18 + 1, _overLimit(20e18));
+        _aspend(FIX_A1, FIX_TOKEN, FIX_CAROL, 20e18);
+        vm.revertToState(snap);
+
+        _exec(_case("agent_a_as_eth_n1", SET_AGENT, abi.encode(FIX_A1, ETH, _addrs(FIX_ALICE), uint256(1 ether), EXP)));
+        _assertPolicy(FIX_A1, ETH, 1 ether, EXP, _addrs(FIX_ALICE));
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.WrongToken.selector));
+        _aspendReverts(FIX_A1, ETH, FIX_BOB, 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
+        assertEq(vault.agentSpent(FIX_A1), 0, "ETH counter of A1");
+        _aspend(FIX_A1, ETH, FIX_ALICE, 1 ether);
+        _aspendReverts(FIX_A1, ETH, FIX_ALICE, 1, _overLimit(0));
+        // Back to TOKEN the same day: the 30 TOKEN spent earlier still count.
+        _exec(_case("agent_a_n2", SET_AGENT, _agentA()));
+        assertEq(vault.agentSpent(FIX_A1), 30e18);
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 20e18 + 1, _overLimit(20e18));
+        _assertAgents(_addrs(FIX_A1));
+        assertEq(FIX_ALICE.balance, 1 ether);
+    }
+
+    /// @dev At most 8 agents: the ninth is refused (TooManyAgents) until a revoke frees a place (swap-and-pop);
+    /// re-setting an agent already listed is allowed while full. Each agent has its own counter.
+    function test_tooManyAgents() public {
+        MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
+        address[] memory list = new address[](8);
+        for (uint256 i; i < 8; ++i) {
+            _exec(_case(string.concat("agent_slot", vm.toString(i), "_n", vm.toString(i)), SET_AGENT, _slotPolicy(i)));
+            list[i] = _slot(i);
+        }
+        _assertAgents(list);
+
+        FixtureCase memory ninth = _case("agent_slot8_n8", SET_AGENT, _slotPolicy(8));
+        vm.expectRevert(QVaultV2.TooManyAgents.selector);
+        _exec(ninth);
+        assertEq(vault.nonce(), 8);
+
+        uint256 snap = vm.snapshotState();
+        _exec(
+            _case("agent_slot0_again_n8", SET_AGENT, abi.encode(_slot(0), ETH, _addrs(FIX_BOB), uint256(1 ether), EXP))
+        );
+        _assertAgents(list);
+        _assertPolicy(_slot(0), ETH, 1 ether, EXP, _addrs(FIX_BOB));
+        vm.revertToState(snap);
+
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit AgentRevoked(_slot(3));
+        _exec(_case("revoke_slot3_n8", REVOKE_AGENT, abi.encode(_slot(3))));
+        address[] memory after_ = new address[](7);
+        for (uint256 i; i < 7; ++i) {
+            after_[i] = list[i];
+        }
+        after_[3] = _slot(7); // the last one moved into the freed place
+        _assertAgents(after_);
+        _aspendReverts(_slot(3), FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.NotAgent.selector));
+
+        _exec(_case("agent_slot8_n9", SET_AGENT, _slotPolicy(8)));
+        assertEq(vault.agents().length, 8);
+        assertEq(vault.agents()[7], _slot(8));
+        // Independent counters: each listed agent spends its own full limit.
+        uint256 total;
+        for (uint256 i; i < 9; ++i) {
+            if (i == 3) continue;
+            _aspend(_slot(i), FIX_TOKEN, FIX_ALICE, (i + 1) * 1 ether);
+            _aspendReverts(_slot(i), FIX_TOKEN, FIX_ALICE, 1, _overLimit(0));
+            total += (i + 1) * 1 ether;
+        }
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), total);
+    }
+
+    /// @dev expiry <= now (or 0), no / zero / duplicate / > 8 recipients, the vault as recipient, a zero limit, a zero
+    /// agent or the vault itself as agent (a dead role): refused as BadPolicy (validly signed; no nonce consumed).
+    function test_setAgentBadPolicy() public {
+        address[] memory r9 = new address[](9);
+        address[] memory r8 = _r8(false);
+        for (uint256 i; i < 8; ++i) {
+            r9[i] = r8[i];
+        }
+        r9[8] = FIX_ALICE;
+        address[] memory alice = _addrs(FIX_ALICE);
+        string[11] memory names = [
+            "agent_bad_exp_now_n0",
+            "agent_bad_exp_past_n0",
+            "agent_bad_exp_zero_n0",
+            "agent_bad_zero_rcpt_n0",
+            "agent_bad_vault_rcpt_n0",
+            "agent_bad_dup_rcpt_n0",
+            "agent_bad_no_rcpt_n0",
+            "agent_bad_9_rcpt_n0",
+            "agent_bad_zero_limit_n0",
+            "agent_bad_zero_agent_n0",
+            "agent_bad_self_agent_n0"
+        ];
+        bytes[11] memory params = [
+            abi.encode(FIX_A1, FIX_TOKEN, alice, uint256(1 ether), uint64(T0)),
+            abi.encode(FIX_A1, FIX_TOKEN, alice, uint256(1 ether), uint64(T0 - 1)),
+            abi.encode(FIX_A1, FIX_TOKEN, alice, uint256(1 ether), uint64(0)),
+            abi.encode(FIX_A1, FIX_TOKEN, _addrs(FIX_ALICE, address(0)), uint256(1 ether), EXP),
+            abi.encode(FIX_A1, FIX_TOKEN, _addrs(FIX_ALICE, address(vault)), uint256(1 ether), EXP),
+            abi.encode(FIX_A1, FIX_TOKEN, _addrs(FIX_ALICE, FIX_BOB, FIX_ALICE), uint256(1 ether), EXP),
+            abi.encode(FIX_A1, FIX_TOKEN, new address[](0), uint256(1 ether), EXP),
+            abi.encode(FIX_A1, FIX_TOKEN, r9, uint256(1 ether), EXP),
+            abi.encode(FIX_A1, FIX_TOKEN, alice, uint256(0), EXP),
+            abi.encode(address(0), FIX_TOKEN, alice, uint256(1 ether), EXP),
+            abi.encode(address(vault), FIX_TOKEN, alice, uint256(1 ether), EXP)
+        ];
+        for (uint256 i; i < names.length; ++i) {
+            FixtureCase memory c = _case(names[i], SET_AGENT, params[i]);
+            vm.expectRevert(QVaultV2.BadPolicy.selector);
+            _exec(c);
+        }
+        _assertUntouched();
+        assertEq(vault.agents().length, 0);
+    }
+
+    /// @dev Eight recipients is the maximum and is accepted; a replacement by eight others clears all eight.
+    function test_setAgentEightRecipients() public {
+        MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
+        address[] memory r = _r8(false);
+        address[] memory o = _r8(true);
+        _exec(_case("agent_8r_n0", SET_AGENT, abi.encode(FIX_A1, FIX_TOKEN, r, uint256(50e18), EXP)));
+        _assertPolicy(FIX_A1, FIX_TOKEN, 50e18, EXP, r);
+        for (uint256 i; i < 8; ++i) {
+            _aspend(FIX_A1, FIX_TOKEN, r[i], 1e18);
+        }
+        _exec(_case("agent_8r_other_n1", SET_AGENT, abi.encode(FIX_A1, FIX_TOKEN, o, uint256(50e18), EXP)));
+        _assertPolicy(FIX_A1, FIX_TOKEN, 50e18, EXP, o);
+        for (uint256 i; i < 8; ++i) {
+            _aspendReverts(FIX_A1, FIX_TOKEN, r[i], 1, _bytes4(QVaultV2.RecipientNotAllowed.selector));
+            _aspend(FIX_A1, FIX_TOKEN, o[i], 1e18);
+        }
+        assertEq(vault.agentSpent(FIX_A1), 16e18);
+    }
+
+    /// @dev Review focus: a frozen vault refuses agentSpend (before the caller check, as for dailySpend) and records
+    /// nothing; SetAgent and RevokeAgent work while frozen and do not unfreeze; Unfreeze restores spending.
+    function test_agentSpendFrozen() public {
+        _setAgentA();
+        _exec(_case("set_sentinel_n1", SET_SENTINEL, abi.encode(FIX_S1)));
+        vm.prank(FIX_S1);
+        vault.freeze();
+        _aspendReverts(FIX_A1, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
+        _aspendReverts(FIX_ALICE, FIX_TOKEN, FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
+        _aspendReverts(FIX_A1, ETH, FIX_CAROL, 0, _bytes4(QVaultV2.Frozen.selector));
+        assertEq(vault.agentSpent(FIX_A1), 0);
+
+        uint256 snap = vm.snapshotState();
+        _exec(_case("revoke_a1_n2", REVOKE_AGENT, abi.encode(FIX_A1)));
+        assertEq(vault.agents().length, 0);
+        assertTrue(vault.frozen(), "RevokeAgent does not unfreeze");
+        vm.revertToState(snap);
+
+        _exec(_case("agent_eth_n2", SET_AGENT, _agentEth()));
+        assertTrue(vault.frozen(), "SetAgent does not unfreeze");
+        _aspendReverts(FIX_A2, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
+        assertEq(address(vault).balance, 10 ether);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 100e18);
+
+        _exec(_case("unfreeze_n3", UNFREEZE, ""));
+        _aspend(FIX_A1, FIX_TOKEN, FIX_ALICE, 50e18);
+        _aspend(FIX_A2, ETH, FIX_ALICE, 1 ether);
+        assertEq(FIX_ALICE.balance, 1 ether);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 50e18);
+    }
+
+    /// @dev A failed transfer reverts the whole call: nothing is recorded as spent.
+    function test_agentSpendFailedTransferRecordsNothing() public {
+        _exec(_case("agent_eth_n0", SET_AGENT, _agentEth()));
+        vm.deal(address(vault), 0.5 ether);
+        _aspendReverts(FIX_A2, ETH, FIX_ALICE, 1 ether, _bytes4(QVaultV2.TransferFailed.selector));
+        assertEq(vault.agentSpent(FIX_A2), 0);
+        _aspend(FIX_A2, ETH, FIX_ALICE, 0.5 ether);
+        assertEq(vault.agentSpent(FIX_A2), 0.5 ether);
+    }
+
+    /// @dev Review focus: an agent contract re-entering agentSpend from its ETH receive hook or a token's transfer
+    /// callback cannot exceed the limit: the spent amount is recorded before the transfer.
+    function test_agentReentrancyCannotExceedLimit() public {
+        CallbackERC20(FIX_CB_TOKEN).mint(address(vault), 100e18);
+        ReentrantAgent r = ReentrantAgent(payable(FIX_AGENT_REENTER));
+        string[2] memory names = ["agent_reenter_eth_n0", "agent_reenter_cb_n0"];
+        address[2] memory tokens = [ETH, FIX_CB_TOKEN];
+        uint256[2] memory limits = [uint256(1 ether), 50e18];
+        for (uint256 i; i < 2; ++i) {
+            (address tk, uint256 lim) = (tokens[i], limits[i]);
+            uint256 snap = vm.snapshotState();
+            _exec(_case(names[i], SET_AGENT, abi.encode(FIX_AGENT_REENTER, tk, _addrs(FIX_AGENT_REENTER), lim, EXP)));
+            uint256 part = lim * 6 / 10;
+            uint256 armed = vm.snapshotState();
+            // Outer 60%, re-entry 60%: refused with the 40% that is left.
+            r.arm(vault, tk, part);
+            r.spend(tk, part);
+            assertTrue(r.attempted());
+            assertFalse(r.reentrySucceeded());
+            assertEq(r.reentryError(), _overLimit(lim - part));
+            assertEq(vault.agentSpent(FIX_AGENT_REENTER), part);
+            assertEq(_bal(tk, FIX_AGENT_REENTER), part);
+            vm.revertToState(armed);
+
+            // Outer 60%, re-entry exactly the 40% left: allowed, and the limit is then used up.
+            r.arm(vault, tk, lim - part);
+            r.spend(tk, part);
+            assertTrue(r.reentrySucceeded());
+            assertEq(vault.agentSpent(FIX_AGENT_REENTER), lim);
+            assertEq(_bal(tk, FIX_AGENT_REENTER), lim);
+            _aspendReverts(FIX_AGENT_REENTER, tk, FIX_AGENT_REENTER, 1, _overLimit(0));
+            vm.revertToState(snap);
+        }
+    }
+
     // ---------------------------------------------------------------- reentrancy
 
     function test_reentrancyCannotReuseSignature() public {
@@ -2089,6 +2673,36 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
             "SetDailyKey_replace_8_by_8", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig))
         );
         assertEq(vault.dailyKey(), FIX_D2);
+    }
+
+    /// @dev SetAgent with 8 recipients (first install, and replacing 8 by 8: the worst case), RevokeAgent of that
+    /// agent, and agentSpend (ERC-20 to the 8th recipient: the longest list scan; ETH) from the agent (GasMeter code
+    /// placed at the agent's address, which has no code) under the EIP-7825 cap.
+    function test_gasAgentFitsTxCap() public {
+        uint256 snap = vm.snapshotState();
+        address[] memory r = _r8(false);
+        FixtureCase memory c = _case("agent_8r_n0", SET_AGENT, abi.encode(FIX_A1, FIX_TOKEN, r, uint256(50e18), EXP));
+        _measure("SetAgent_8_recipients", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig)));
+        MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
+        vm.etch(FIX_A1, address(meter).code);
+        _measure(
+            "AgentSpend_ERC20_8th_recipient",
+            GasMeter(FIX_A1),
+            abi.encodeCall(QVaultV2.agentSpend, (FIX_TOKEN, r[7], 1e18))
+        );
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(r[7]), 1e18);
+
+        c = _case("agent_8r_other_n1", SET_AGENT, abi.encode(FIX_A1, FIX_TOKEN, _r8(true), uint256(50e18), EXP));
+        _measure("SetAgent_replace_8_by_8", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig)));
+        c = _case("revoke_a1_n2", REVOKE_AGENT, abi.encode(FIX_A1));
+        _measure("RevokeAgent_8_recipients", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig)));
+        assertEq(vault.agents().length, 0);
+        vm.revertToState(snap);
+
+        _exec(_case("agent_eth_n0", SET_AGENT, _agentEth()));
+        vm.etch(FIX_A2, address(meter).code);
+        _measure("AgentSpend_ETH", GasMeter(FIX_A2), abi.encodeCall(QVaultV2.agentSpend, (ETH, FIX_ALICE, 0.5 ether)));
+        assertEq(FIX_ALICE.balance, 0.5 ether);
     }
 
     /// @dev One recovery call run as a capped transaction would run it; asserts it succeeds and fits the cap.

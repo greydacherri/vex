@@ -1,2 +1,2 @@
-v2_FinalizeRecovery_exec 52444
-v2_FinalizeRecovery_tx 73508
+v2_FinalizeRecovery_exec 52378
+v2_FinalizeRecovery_tx 73442

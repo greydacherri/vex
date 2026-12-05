@@ -28,7 +28,8 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///   6 CancelRecovery()  (params = empty bytes)  clears recovery (*); always emits RecoveryCancelled (hash 0 when
 ///                                              nothing was pending)
 ///   7 SetDailyKey(address key, address[] tokens, uint256[] limits)  see DAILY KEY
-///   8-9  not defined (refused as UnknownKind)
+///   8 SetAgent(address agent, address token, address[] recipients, uint256 dailyLimit, uint64 expiry)  see AGENTS
+///   9 RevokeAgent(address agent)                see AGENTS
 ///   10 SetSentinel(address sentinel)           address(0) disables; does not change `frozen`
 ///   11 Unfreeze()  (params = empty bytes)       clears `frozen` (also when not frozen); the only way out of a freeze
 /// (*) clears recovery: deletes the pending proposal, if any (emitting RecoveryCancelled), and bumps `guardianEpoch`
@@ -37,9 +38,10 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 /// Anyone may submit a signed action (relayers welcome): the signature binds every field.
 ///
 /// SENTINEL. An ordinary (not post-quantum) address set by the main key that can only call freeze(). While `frozen`,
-/// execute refuses the spending kinds 0, 1 and 3 with Frozen (no nonce consumed) and dailySpend reverts Frozen; every
-/// other kind, the recovery and guardian functions and finalizeRecovery keep working, so a stolen sentinel can freeze
-/// but never move funds, and if the main key is lost the recovered main key can still Unfreeze. Replacing or disabling the sentinel does not
+/// execute refuses the spending kinds 0, 1 and 3 with Frozen (no nonce consumed), and dailySpend and agentSpend
+/// revert Frozen; every other kind (settings, including SetDailyKey, SetAgent and RevokeAgent), the recovery and
+/// guardian functions and finalizeRecovery keep working, so a stolen sentinel can freeze but never move funds, and if
+/// the main key is lost the recovered main key can still Unfreeze. Replacing or disabling the sentinel does not
 /// unfreeze; only Unfreeze (kind 11) does.
 ///
 /// DAILY KEY. An ordinary (not post-quantum) address set by the main key (SetDailyKey) that may call dailySpend to
@@ -49,7 +51,21 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 /// length <= 8, no duplicate token and no zero limit (else BadPolicy). Spent amounts are recorded per (daily key
 /// address, token, day): re-setting the same key keeps today's spent amount (also with a lower limit: nothing is
 /// left then), a new key starts at zero, and switching back to an earlier key the same day finds its spends still
-/// counted. A stolen daily key can spend up to its limits per day until the main key replaces or disables it.
+/// counted. A stolen daily key can spend up to its limits per day until the main key replaces or disables it. The
+/// vault itself is refused as the daily key (BadPolicy): it never calls dailySpend.
+///
+/// AGENTS. Up to 8 ordinary (not post-quantum) addresses, each set by the main key (SetAgent) with its own policy:
+/// one token (address(0) = ETH), 1..8 allowed recipients, a daily limit and an expiry. An agent calls agentSpend to
+/// send its token to one of its recipients, up to its limit per UTC day, while block.timestamp < expiry. Rules for
+/// SetAgent (else BadPolicy): agent non-zero and not the vault; recipients 1..8, none zero, none the vault, no
+/// duplicate; dailyLimit non-zero; expiry > block.timestamp. A ninth agent reverts TooManyAgents; RevokeAgent removes
+/// an agent (NotAgent if it is not one) and frees its place. An expired agent keeps its place until revoked.
+/// SetAgent for an agent already set replaces its policy wholesale (old recipients are cleared). Spent amounts are
+/// recorded per (agent address, token, day) and never cleared: re-setting the same agent, also after a revoke, keeps
+/// today's spent amount for each token; a policy that switches the agent to another token counts that token's own
+/// spends of today (zero if none), and switching back the same day finds the earlier spends still counted. A new
+/// agent address starts at zero. A stolen agent key can send up to its limit per day, of its token, to its listed
+/// recipients only, until it expires or the main key revokes it.
 ///
 /// RECOVERY. A proposal names a new main key hash (registered, non-zero, not the current main key) and becomes
 /// final from `eta = proposal time + RECOVERY_DELAY` on; until finalizeRecovery lands, the main key can cancel it.
@@ -78,12 +94,17 @@ contract QVaultV2 {
     uint8 internal constant SET_GUARDIANS = 5;
     uint8 internal constant CANCEL_RECOVERY = 6;
     uint8 internal constant SET_DAILY_KEY = 7;
+    uint8 internal constant SET_AGENT = 8;
+    uint8 internal constant REVOKE_AGENT = 9;
     uint8 internal constant SET_SENTINEL = 10;
     uint8 internal constant UNFREEZE = 11;
-    /// @dev Highest kind `execute` accepts. Kinds 8-9 (between SET_DAILY_KEY and SET_SENTINEL) are not defined.
+    /// @dev Highest kind `execute` accepts; every kind 0..MAX_KIND is defined.
     uint8 internal constant MAX_KIND = UNFREEZE;
     /// @dev Most tokens a daily-key policy may name.
     uint256 internal constant MAX_DAILY_TOKENS = 8;
+    /// @dev Most agents at once, and most recipients per agent.
+    uint256 internal constant MAX_AGENTS = 8;
+    uint256 internal constant MAX_RECIPIENTS = 8;
 
     /// @notice Delay between a recovery proposal and the earliest finalize.
     uint256 public constant RECOVERY_DELAY = 48 hours;
@@ -101,6 +122,13 @@ contract QVaultV2 {
 
     bytes32 internal constant ACTION_TYPEHASH = keccak256("QVAULT_V2_ACTION");
     bytes32 internal constant RECOVERY_TYPEHASH = keccak256("QVAULT_V2_RECOVERY");
+
+    struct AgentPolicy {
+        address token; // address(0) = ETH
+        uint64 expiry; // 0 = not an agent (a set policy always has expiry > 0)
+        uint256 dailyLimit;
+        address[] recipients;
+    }
 
     struct PendingRecovery {
         bytes32 newMainKeyHash;
@@ -138,8 +166,8 @@ contract QVaultV2 {
     PendingRecovery public pending;
     /// @notice The address allowed to call freeze(); address(0) disables it. Set by the main key (SetSentinel).
     address public sentinel;
-    /// @notice While true, main-key spends (TransferETH, TransferERC20, Migrate) and dailySpend revert Frozen. Cleared
-    /// only by Unfreeze.
+    /// @notice While true, main-key spends (TransferETH, TransferERC20, Migrate), dailySpend and agentSpend revert
+    /// Frozen. Cleared only by Unfreeze.
     bool public frozen;
     /// @notice The address allowed to call dailySpend; address(0) disables it. Set by the main key (SetDailyKey).
     address public dailyKey;
@@ -148,6 +176,11 @@ contract QVaultV2 {
     mapping(address token => uint256) internal _dailyLimit;
     /// @dev Spent amounts: daily key address => token => day (block.timestamp / 1 days) => amount.
     mapping(address key => mapping(address token => mapping(uint256 day => uint256))) internal _dailySpent;
+    /// @dev Agent policies (expiry == 0: not an agent) and the agents currently set (<= 8, unordered after a revoke).
+    mapping(address agent => AgentPolicy) internal _agentPolicy;
+    address[] internal _agents;
+    /// @dev Spent amounts: agent address => token => day (block.timestamp / 1 days) => amount.
+    mapping(address agent => mapping(address token => mapping(uint256 day => uint256))) internal _agentSpent;
 
     event Executed(uint256 indexed nonce, uint8 kind);
     event MainKeyRotated(bytes32 newMainKeyHash);
@@ -163,6 +196,9 @@ contract QVaultV2 {
     event Unfrozen();
     event DailyKeySet(address key);
     event DailySpent(address token, address to, uint256 amount);
+    event AgentSet(address agent, address token, uint256 dailyLimit, uint64 expiry);
+    event AgentRevoked(address agent);
+    event AgentSpent(address agent, address to, uint256 amount);
 
     error InvalidSignature();
     error WrongKey();
@@ -186,6 +222,11 @@ contract QVaultV2 {
     error OverLimit(uint256 remaining);
     error BadPolicy();
     error BadRecipient();
+    error NotAgent();
+    error AgentExpired();
+    error RecipientNotAllowed();
+    error WrongToken();
+    error TooManyAgents();
 
     constructor(
         IMlDsa65Verifier ml,
@@ -241,12 +282,35 @@ contract QVaultV2 {
         return _dailyTokens;
     }
 
+    /// @notice Policy of `agent`; all zero (and no recipients) when it is not an agent. An expired agent still
+    /// reports its policy until revoked.
+    function agentPolicy(address agent)
+        external
+        view
+        returns (address token, uint256 dailyLimit, uint64 expiry, address[] memory recipients)
+    {
+        AgentPolicy storage p = _agentPolicy[agent];
+        return (p.token, p.dailyLimit, p.expiry, p.recipients);
+    }
+
+    /// @notice Amount of its current token `agent` has spent today (UTC day); 0 when it is not an agent.
+    function agentSpent(address agent) external view returns (uint256) {
+        AgentPolicy storage p = _agentPolicy[agent];
+        if (p.expiry == 0) return 0;
+        return _agentSpent[agent][p.token][block.timestamp / 1 days];
+    }
+
+    /// @notice The agents currently set (at most 8), expired ones included until revoked.
+    function agents() external view returns (address[] memory) {
+        return _agents;
+    }
+
     // ------------------------------------------------------------------ main key
 
     /// @notice Execute one action signed by the main key. `pk` is the main public key (keccak256(pk) must equal
     /// `mainKeyHash`). Reverts as a whole on any failure (no nonce is consumed by a reverted call).
     function execute(uint8 kind, bytes calldata params, bytes calldata pk, bytes calldata sig) external {
-        if (kind > MAX_KIND || (kind > SET_DAILY_KEY && kind < SET_SENTINEL)) revert UnknownKind(kind);
+        if (kind > MAX_KIND) revert UnknownKind(kind);
         // A frozen vault refuses every spend up front, whoever signed it (`frozen` is public state).
         if ((kind == TRANSFER_ETH || kind == TRANSFER_ERC20 || kind == MIGRATE) && frozen) revert Frozen();
 
@@ -261,7 +325,7 @@ contract QVaultV2 {
         nonce = n + 1;
         emit Executed(n, kind);
 
-        // 3. Action (external calls last; kinds 2, 4-7, 10 and 11 make none besides the verifier view).
+        // 3. Action (external calls last; kinds 2 and 4-11 make none besides the verifier view).
         if (kind == TRANSFER_ETH) {
             (address to, uint256 amount) = abi.decode(params, (address, uint256));
             _sendETH(to, amount);
@@ -302,6 +366,12 @@ contract QVaultV2 {
             (address key, address[] memory tokens, uint256[] memory limits) =
                 abi.decode(params, (address, address[], uint256[]));
             _setDailyKey(key, tokens, limits);
+        } else if (kind == SET_AGENT) {
+            (address agent, address token, address[] memory recipients, uint256 limit, uint64 expiry) =
+                abi.decode(params, (address, address, address[], uint256, uint64));
+            _setAgent(agent, token, recipients, limit, expiry);
+        } else if (kind == REVOKE_AGENT) {
+            _revokeAgent(abi.decode(params, (address)));
         } else if (kind == SET_SENTINEL) {
             address s = abi.decode(params, (address));
             sentinel = s; // `frozen` is left as it is: replacing the sentinel does not unfreeze
@@ -316,8 +386,9 @@ contract QVaultV2 {
 
     // ------------------------------------------------------------------ sentinel
 
-    /// @notice Freeze the vault: main-key spends revert Frozen until the main key signs Unfreeze. Sentinel only
-    /// (always refused while the sentinel is disabled); freezing a frozen vault is allowed. Moves no funds.
+    /// @notice Freeze the vault: main-key, daily-key and agent spends revert Frozen until the main key signs Unfreeze.
+    /// Sentinel only (always refused while the sentinel is disabled); freezing a frozen vault is allowed. Moves no
+    /// funds.
     function freeze() external {
         address s = sentinel;
         if (s == address(0) || msg.sender != s) revert NotSentinel();
@@ -347,6 +418,36 @@ contract QVaultV2 {
 
         _dailySpent[k][token][day] = spent + amount; // effects before the transfer: a re-entrant call sees it
         emit DailySpent(token, to, amount);
+
+        if (token == address(0)) _sendETH(to, amount);
+        else _sendERC20(token, to, amount);
+    }
+
+    // ------------------------------------------------------------------ agents
+
+    /// @notice Send `amount` of `token` (address(0) = ETH) to `to`, within the calling agent's policy. Order of
+    /// checks: Frozen (whoever calls), NotAgent, BadPolicy (amount 0), BadRecipient (`to` zero or this vault),
+    /// AgentExpired (block.timestamp >= expiry), WrongToken, RecipientNotAllowed, OverLimit(what is left today). The
+    /// spent amount is recorded before the transfer; a failed transfer reverts the whole call.
+    function agentSpend(address token, address to, uint256 amount) external {
+        if (frozen) revert Frozen();
+        AgentPolicy storage p = _agentPolicy[msg.sender];
+        uint256 expiry = p.expiry;
+        if (expiry == 0) revert NotAgent();
+        if (amount == 0) revert BadPolicy();
+        if (to == address(0) || to == address(this)) revert BadRecipient();
+        if (block.timestamp >= expiry) revert AgentExpired();
+        if (token != p.token) revert WrongToken();
+        if (!_contains(p.recipients, to)) revert RecipientNotAllowed();
+
+        uint256 day = block.timestamp / 1 days;
+        uint256 spent = _agentSpent[msg.sender][token][day];
+        uint256 limit = p.dailyLimit;
+        uint256 remaining = spent < limit ? limit - spent : 0; // a lowered limit may be below today's spent amount
+        if (amount > remaining) revert OverLimit(remaining);
+
+        _agentSpent[msg.sender][token][day] = spent + amount; // effects before the transfer: a re-entrant call sees it
+        emit AgentSpent(msg.sender, to, amount);
 
         if (token == address(0)) _sendETH(to, amount);
         else _sendERC20(token, to, amount);
@@ -478,7 +579,9 @@ contract QVaultV2 {
     /// @dev Replaces the daily key and every limit (see DAILY KEY). Spent amounts are left as they are.
     function _setDailyKey(address key, address[] memory tokens, uint256[] memory limits) internal {
         uint256 n = tokens.length;
-        if (n != limits.length || n > MAX_DAILY_TOKENS || (key == address(0) && n != 0)) revert BadPolicy();
+        if (n != limits.length || n > MAX_DAILY_TOKENS || (key == address(0) && n != 0) || key == address(this)) {
+            revert BadPolicy();
+        }
         address[] storage cur = _dailyTokens;
         for (uint256 i = cur.length; i > 0; i--) {
             delete _dailyLimit[cur[i - 1]];
@@ -494,6 +597,55 @@ contract QVaultV2 {
         }
         dailyKey = key;
         emit DailyKeySet(key);
+    }
+
+    /// @dev Sets or replaces `agent`'s policy (see AGENTS). Spent amounts are left as they are.
+    function _setAgent(address agent, address token, address[] memory recipients, uint256 limit, uint64 expiry)
+        internal
+    {
+        uint256 n = recipients.length;
+        if (agent == address(0) || agent == address(this) || n == 0 || n > MAX_RECIPIENTS) revert BadPolicy();
+        if (limit == 0 || expiry <= block.timestamp) revert BadPolicy();
+        for (uint256 i = 0; i < n; i++) {
+            address r = recipients[i];
+            if (r == address(0) || r == address(this)) revert BadPolicy();
+            for (uint256 k = 0; k < i; k++) {
+                if (recipients[k] == r) revert BadPolicy();
+            }
+        }
+        AgentPolicy storage p = _agentPolicy[agent];
+        if (p.expiry == 0) {
+            if (_agents.length >= MAX_AGENTS) revert TooManyAgents();
+            _agents.push(agent);
+        }
+        p.token = token;
+        p.expiry = expiry;
+        p.dailyLimit = limit;
+        p.recipients = recipients; // replaces the old list: no stale recipient survives
+        emit AgentSet(agent, token, limit, expiry);
+    }
+
+    /// @dev Removes `agent` (NotAgent if it is not one): clears its policy and frees its place (swap-and-pop).
+    function _revokeAgent(address agent) internal {
+        if (_agentPolicy[agent].expiry == 0) revert NotAgent();
+        delete _agentPolicy[agent]; // also clears its recipients
+        uint256 last = _agents.length - 1;
+        for (uint256 i = 0; i <= last; i++) {
+            if (_agents[i] == agent) {
+                _agents[i] = _agents[last];
+                break;
+            }
+        }
+        _agents.pop();
+        emit AgentRevoked(agent);
+    }
+
+    function _contains(address[] storage list, address a) internal view returns (bool) {
+        uint256 n = list.length;
+        for (uint256 i = 0; i < n; i++) {
+            if (list[i] == a) return true;
+        }
+        return false;
     }
 
     function _sendETH(address to, uint256 amount) internal {

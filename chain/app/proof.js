@@ -77,63 +77,63 @@ export const PROOF = {
     },
     {
       "label": "Factory V2 create (new vault)",
-      "exec": "2718198",
-      "tx": "2741242"
+      "exec": "3554455",
+      "tx": "3577499"
     },
     {
       "label": "execute TransferETH",
-      "exec": "3742227",
-      "tx": "3848575"
+      "exec": "3742196",
+      "tx": "3848544"
     },
     {
       "label": "execute TransferERC20",
-      "exec": "3738805",
-      "tx": "3845209"
+      "exec": "3738774",
+      "tx": "3845178"
     },
     {
       "label": "execute RotateMain",
-      "exec": "3744989",
-      "tx": "3851377"
+      "exec": "3744958",
+      "tx": "3851346"
     },
     {
       "label": "execute Migrate (ETH + 2 tokens)",
-      "exec": "3811372",
-      "tx": "3917960"
+      "exec": "3811341",
+      "tx": "3917929"
     },
     {
       "label": "execute SetRecovery",
-      "exec": "3787678",
-      "tx": "3894566"
+      "exec": "3787647",
+      "tx": "3894535"
     },
     {
       "label": "execute SetGuardians",
-      "exec": "3744057",
-      "tx": "3850377"
+      "exec": "3744026",
+      "tx": "3850346"
     },
     {
       "label": "execute CancelRecovery (one pending)",
-      "exec": "3740070",
-      "tx": "3846102"
+      "exec": "3740039",
+      "tx": "3846071"
     },
     {
       "label": "proposeRecovery (recovery key)",
-      "exec": "207056",
-      "tx": "268416"
+      "exec": "207078",
+      "tx": "268438"
     },
     {
       "label": "approveRecovery (first guardian)",
-      "exec": "46357",
-      "tx": "67933"
+      "exec": "46380",
+      "tx": "67956"
     },
     {
       "label": "approveRecovery (second guardian, starts the wait)",
-      "exec": "73328",
-      "tx": "94904"
+      "exec": "73351",
+      "tx": "94927"
     },
     {
       "label": "finalizeRecovery (after 48 h)",
-      "exec": "52444",
-      "tx": "73508"
+      "exec": "52378",
+      "tx": "73442"
     }
   ],
   "vendored": {
