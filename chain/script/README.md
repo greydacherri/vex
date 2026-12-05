@@ -6,11 +6,13 @@
    - Base Sepolia: use any Base Sepolia faucet.
 3. `cd chain && cp .env.example .env`, then put the key in `.env` as `DEPLOYER_KEY` (the 0x-prefixed hex key)
    (`chain/.env` is gitignored).
-4. `source .env && export DEPLOY_COMMIT=$(git rev-parse --short HEAD)`
+4. `forge clean && forge build` (a clean build: the script deploys from the build artifacts in `out/`,
+   and stale artifacts from an older build would put old bytecode on chain), then
+   `set -a && source .env && set +a && export DEPLOY_COMMIT=$(git rev-parse --short HEAD)`
 5. Deploy (writes `deployments/<chainId>.json`):
    - `forge script script/Deploy.s.sol --rpc-url $RPC_46630 --broadcast`
    - `forge script script/Deploy.s.sol --rpc-url $RPC_84532 --broadcast`
-6. Check what is on chain against what this repo builds: `forge build`, then `node chain/scripts/check-deployment.mjs <rpc>` (from the repo root, with the same RPC URL as the deploy). It compares the runtime code of every deployed contract with the canonical build artifacts, checks the code hashes in `deployments/<chainId>.json`, and exits 1 on any mismatch. Do not commit if it fails.
+6. Check what is on chain against what this repo builds (same clean build as step 4): `node chain/scripts/check-deployment.mjs <rpc>` (from the repo root, with the same RPC URL as the deploy). It compares the runtime code of every deployed contract with the canonical build artifacts, checks the code hashes in `deployments/<chainId>.json`, and exits 1 on any mismatch. Do not commit if it fails.
 7. Commit only `deployments/*.json`.
 
 One run deploys four contracts, in this order (stage-1 contracts first, so their addresses do not depend on stage 2):
