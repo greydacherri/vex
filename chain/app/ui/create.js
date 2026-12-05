@@ -3,7 +3,7 @@ import { sealKit, openKit } from '../lib/kit.js';
 import { freshKit, newSeed } from '../lib/signer.js';
 import { predictVault, hasCode } from '../lib/vault.js';
 import {
-  state, emit, h, chain, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker,
+  state, emit, h, chain, net, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker,
   saveKitStep, kitFilename, passwordPair, deployVault, waitClick,
 } from './core.js';
 
@@ -29,7 +29,7 @@ async function flow(root, ctx) {
   bar.el.hidden = false;
   const seed = newSeed();
   const key = await deriveInWorker(seed, bar.set);
-  const vault = cs(await predictVault(rpcUrl(), chain().factory, key.pubSeed, key.root));
+  const vault = cs(await predictVault(rpcUrl(), net(), key.pubSeed, key.root));
   if (await hasCode(rpcUrl(), vault)) throw new Error('A vault already exists for this key. This should never happen; reload and try again.');
   s1.status('ok', `Key ready. Your vault address will be ${vault}`);
   s1.box.classList.add('done');
@@ -61,7 +61,7 @@ async function flow(root, ctx) {
   await saveKitStep(root, {
     text, filename: kitFilename(kit, key),
     title: 'Download the key kit',
-    lead: 'Store copies offline. Anyone with the file and the password can spend; without both, nobody can.',
+    lead: `Store copies offline. Anyone with the file and the password can spend; without both, nobody can. Each signature saves a newer kit file: always open the one with the highest leaf number; keep older ones only as backups. This vault address is valid only on ${chain().name}. Never use this kit on another network.`,
   });
 
   // 3. deploy

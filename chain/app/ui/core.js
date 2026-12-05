@@ -17,6 +17,14 @@ export const state = {
 };
 
 export const chain = () => CHAINS[state.chainId];
+/** Shown when the vault has used a leaf at or above this kit's next leaf: a newer kit file exists. */
+export const STALE_KIT = (highest, next) => `This is not your newest kit file: the vault has already used leaf ${highest}, `
+  + `but this kit's next leaf is ${next}. Open the kit file with the highest leaf number in its name. `
+  + 'This app still signs only above the highest used leaf, but only the newest kit records every leaf you revealed.';
+export const isStaleKit = (kit, highestUsed) => Number.isInteger(highestUsed) && highestUsed >= kit.nextLeaf;
+
+/** The selected network as predictVault wants it: {chainId, factory, verifier, ...}. */
+export const net = () => ({ ...CHAINS[state.chainId], chainId: state.chainId });
 export const rpcUrl = () => chain().rpc;
 export const emit = () => state.listeners.forEach((f) => f());
 
@@ -208,7 +216,7 @@ export async function runAction(parent, { kind, fields, rows, extendKit }) {
   await saveKitStep(parent, {
     text: sealed, filename: kitFilename(kitAfter, sess.key),
     title: 'Save the updated kit before sending',
-    lead: `Leaf ${p.leaf} is now spent. This kit records it so it is never used for anything else. Replace the older kit file of this key (key id ${kid} in the file name) with this one. Never delete a kit with a different key id.`,
+    lead: `Leaf ${p.leaf} is now spent. This kit records it so it is never used for anything else. Always open the kit file with the highest leaf number (key id ${kid} in the file name); keep older ones only as backups. Never delete a kit with a different key id.`,
   });
 
   // 4. broadcast
@@ -262,7 +270,7 @@ export function passwordPair(label = 'Kit password') {
 export async function deployVault(expected, key, s) {
   const url = rpcUrl();
   const factory = chain().factory;
-  const predicted = await predictVault(url, factory, key.pubSeed, key.root);
+  const predicted = await predictVault(url, net(), key.pubSeed, key.root);
   if (!sameAddress(predicted, expected)) throw new Error(`The factory predicts ${predicted}, not ${expected}. Refusing to deploy.`);
   if (!(await hasCode(url, expected))) {
     await simulate(url, { from: await ensureAccount(), to: factory, data: encodeCreate(key.pubSeed, key.root) });

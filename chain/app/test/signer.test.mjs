@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   nextLeaf, markRevealed, checkSignable, findRetryLeaf, leavesLeft, validateKit, signAction,
+  highestUsedLeaf, freshKit,
   LeafExhaustedError, LeafReuseError, KitInvalidError, LAST_LEAF,
 } from '../lib/signer.js';
 import { deriveKey } from '../lib/wots.js';
@@ -17,18 +18,21 @@ function kit(over = {}) {
   };
 }
 const usedSet = (s) => async (leaf) => s.has(leaf);
+const hi = (arr) => Math.max(-1, ...arr);
+/** nextLeaf with the on-chain view given as the list of used leaves. */
+const next = (k, arr, kind) => nextLeaf(k, usedSet(new Set(arr)), { highestOnchainUsed: hi(arr), ...(kind === undefined ? {} : { kind }) });
 
 test('signer never reuses a revealed leaf', async () => {
   // revealed [0,1] but the chain only saw leaf 0 used (leaf 1's tx never landed)
   const k = kit({ nextLeaf: 1, revealed: [0, 1], revealedDigests: { 0: D1, 1: D2 } });
-  assert.equal(await nextLeaf(k, usedSet(new Set([0]))), 2);
+  assert.equal(await next(k, [0]), 2);
 });
 
 test('nextLeaf honours kit.nextLeaf and skips leaves used on-chain', async () => {
-  assert.equal(await nextLeaf(kit({ nextLeaf: 5 }), usedSet(new Set())), 5);
-  assert.equal(await nextLeaf(kit({ nextLeaf: 5 }), usedSet(new Set([5, 6]))), 7);
+  assert.equal(await next(kit({ nextLeaf: 5 }), []), 5);
+  assert.equal(await next(kit({ nextLeaf: 5 }), [5, 6]), 7);
   // a kit restored from an old backup: chain knows more than the kit
-  assert.equal(await nextLeaf(kit(), usedSet(new Set([0, 1, 2]))), 3);
+  assert.equal(await next(kit(), [0, 1, 2]), 3);
 });
 
 test('retrying leaf 1 with its stored digest is allowed, with another digest throws', () => {
@@ -43,22 +47,22 @@ test('retrying leaf 1 with its stored digest is allowed, with another digest thr
 
 test('findRetryLeaf returns the revealed leaf for the same digest only if unused on-chain', async () => {
   const k = kit({ nextLeaf: 2, revealed: [0, 1], revealedDigests: { 0: D1, 1: D2 } });
-  assert.equal(await findRetryLeaf(k, D2, usedSet(new Set([0]))), 1);
-  assert.equal(await findRetryLeaf(k, D2, usedSet(new Set([0, 1]))), null);
-  assert.equal(await findRetryLeaf(k, '0x' + '33'.repeat(32), usedSet(new Set())), null);
+  assert.equal(await findRetryLeaf(k, D2, usedSet(new Set([0])), hi([0])), 1);
+  assert.equal(await findRetryLeaf(k, D2, usedSet(new Set([0, 1])), hi([0, 1])), null);
+  assert.equal(await findRetryLeaf(k, '0x' + '33'.repeat(32), usedSet(new Set()), hi([])), null);
 });
 
 test('leaf 1023 is only offered for rotation', async () => {
   const k = kit({ nextLeaf: LAST_LEAF });
-  await assert.rejects(nextLeaf(k, usedSet(new Set())), LeafExhaustedError);
-  await assert.rejects(nextLeaf(k, usedSet(new Set()), { kind: 0 }), LeafExhaustedError);
-  await assert.rejects(nextLeaf(k, usedSet(new Set()), { kind: 3 }), LeafExhaustedError);
-  assert.equal(await nextLeaf(k, usedSet(new Set()), { kind: 2 }), LAST_LEAF);
-  assert.equal(await nextLeaf(kit({ nextLeaf: 1022 }), usedSet(new Set()), { kind: 0 }), 1022);
+  await assert.rejects(next(k, []), LeafExhaustedError);
+  await assert.rejects(next(k, [], 0), LeafExhaustedError);
+  await assert.rejects(next(k, [], 3), LeafExhaustedError);
+  assert.equal(await next(k, [], 2), LAST_LEAF);
+  assert.equal(await next(kit({ nextLeaf: 1022 }), [], 0), 1022);
   assert.throws(() => checkSignable(kit({ nextLeaf: LAST_LEAF }), LAST_LEAF, D1, 0), LeafExhaustedError);
   assert.doesNotThrow(() => checkSignable(kit({ nextLeaf: LAST_LEAF }), LAST_LEAF, D1, 2));
   // nothing left at all
-  await assert.rejects(nextLeaf(kit({ nextLeaf: 1024 }), usedSet(new Set()), { kind: 2 }), LeafExhaustedError);
+  await assert.rejects(next(kit({ nextLeaf: 1024 }), [], 2), LeafExhaustedError);
 });
 
 test('markRevealed returns a new kit and leaves the input untouched', () => {
@@ -115,4 +119,52 @@ test('signAction refuses a revealed leaf with another digest and self-verifies',
   assert.throws(() => signAction(k2, key, 0, new Uint8Array(32).fill(1), 0, key), LeafReuseError);
   // a different on-chain key (e.g. after rotation) makes self-verification fail
   assert.throws(() => signAction(k, key, 1, digest, 0, { pubSeed: key.pubSeed, root: new Uint8Array(32) }), /self-verification/);
+});
+
+// ---------------------------------------------------------------- C1: never below the highest used on-chain leaf
+
+test('gap below the highest used on-chain leaf is never filled (stale kit)', async () => {
+  // K2 revealed leaf 5 (tx never landed), K3/K4 landed leaves 6 and 7; the user opens K1 (nextLeaf 5).
+  const stale = kit({ nextLeaf: 5, revealed: [0, 1, 2, 3, 4] });
+  const used = usedSet(new Set([0, 1, 2, 3, 4, 6, 7]));
+  assert.equal(await nextLeaf(stale, used, { highestOnchainUsed: 7 }), 8);
+  assert.throws(() => checkSignable(stale, 5, D1, 0, 7), LeafReuseError);
+  assert.throws(() => checkSignable(stale, 7, D1, 0, 7), LeafReuseError);
+  assert.doesNotThrow(() => checkSignable(stale, 8, D1, 0, 7));
+});
+
+test('nextLeaf requires the highest used on-chain leaf', async () => {
+  await assert.rejects(nextLeaf(kit(), usedSet(new Set())), TypeError);
+  await assert.rejects(nextLeaf(kit(), usedSet(new Set()), { highestOnchainUsed: 1.5 }), TypeError);
+});
+
+test('findRetryLeaf only retries a leaf this kit revealed, unused on-chain, above the highest used', async () => {
+  const k = kit({ nextLeaf: 6, revealed: [4, 5], revealedDigests: { 4: D1, 5: D2 } });
+  // leaf 5 revealed for D2, never landed, nothing landed after it: retry allowed
+  assert.equal(await findRetryLeaf(k, D2, usedSet(new Set([4])), 4), 5);
+  // a later leaf (6) landed from another kit: leaf 5 is below the highest used, never retried
+  assert.equal(await findRetryLeaf(k, D2, usedSet(new Set([4, 6])), 6), null);
+  // a leaf the kit did not reveal is never a retry candidate, whatever the digest
+  assert.equal(await findRetryLeaf(kit({ nextLeaf: 6 }), D2, usedSet(new Set()), -1), null);
+  // missing / bad highestOnchainUsed is refused
+  await assert.rejects(findRetryLeaf(k, D2, usedSet(new Set([4]))), TypeError);
+});
+
+test('highestUsedLeaf reads the four bitmap words of an epoch', () => {
+  assert.equal(highestUsedLeaf([0n, 0n, 0n, 0n]), -1);
+  assert.equal(highestUsedLeaf([1n, 0n, 0n, 0n]), 0);
+  assert.equal(highestUsedLeaf([(1n << 6n) | (1n << 7n) | 1n, 0n, 0n, 0n]), 7);
+  assert.equal(highestUsedLeaf([1n, 1n << 3n, 0n, 0n]), 259);
+  assert.equal(highestUsedLeaf([0n, 0n, 0n, 1n << 255n]), 1023);
+  assert.throws(() => highestUsedLeaf([0n, 0n, 0n]), TypeError);
+});
+
+test('validateKit: scheme field defaults to wots-merkle-h10, unknown schemes are refused', () => {
+  assert.doesNotThrow(() => validateKit(kit(), 31337)); // older kits carry no scheme
+  assert.doesNotThrow(() => validateKit(kit({ scheme: 'wots-merkle-h10' }), 31337));
+  assert.throws(() => validateKit(kit({ scheme: 'sphincs+' }), 31337), KitInvalidError);
+  assert.throws(() => validateKit(kit({ scheme: 7 }), 31337), KitInvalidError);
+  const f = freshKit(31337, VAULT, new Uint8Array(32).fill(3));
+  assert.equal(f.scheme, 'wots-merkle-h10');
+  assert.doesNotThrow(() => validateKit(f, 31337));
 });

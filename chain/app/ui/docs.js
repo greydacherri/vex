@@ -31,6 +31,11 @@ export function renderDocs(root) {
   const dc = h('dl', {}, ...Object.entries(PROOF.deployCost).flatMap(([k, v]) => row(`${k} deployment`, `${fmt(v.cost)} gas, ${fmt(v.size)} bytes`)));
   gas.body.append(h('h3', { text: 'Deployment cost and size' }), h('div', { class: 'confirm' }, dc));
   const sec = stepBox('SAFETY', 'Before you use it',
-    'Each leaf signs once; never sign from two copies of one key kit. Keep the key kit and its password backed up in more than one place: there is no recovery. Rotate before the leaves run out. Use throwaway testnet funds only.');
+    'Each leaf signs once; never sign from two copies of one key kit. Every signature saves a newer kit file: always open the kit file with the highest leaf number and keep older ones only as backups. '
+    + 'The app never signs at or below the highest leaf the vault has used, but a newest revealed leaf whose transaction never landed, with nothing landed after it, cannot be seen on-chain: only the newest kit knows it. '
+    + 'A vault address is valid only on the network it was made on (the chain ID is part of the address); never use a kit on another network. '
+    + 'A signed action that never landed stays executable by anyone until the vault nonce moves; to cancel it, perform any other action. '
+    + 'When rotating or migrating, keep every new kit until the vault shows its key. '
+    + 'Keep the key kit and its password backed up in more than one place: there is no recovery. Rotate before the leaves run out. Use throwaway testnet funds only.');
   root.append(dep.box, gas.box, sec.box);
 }

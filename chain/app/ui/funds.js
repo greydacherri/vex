@@ -9,6 +9,7 @@ export function renderDeposit(root, ctx) {
   const c = chain();
   root.append(h('h2', { text: 'Deposit' }),
     h('p', { class: 'lead', text: `Send ${c.currency} or ERC-20 tokens on ${c.name} (chain ${state.chainId}) to this address. Nothing else is needed.` }));
+  root.append(h('div', { class: 'note warn', text: `This address is valid only on ${c.name} (chain ${state.chainId}). Never use this kit on another network: funds sent to this address on any other chain cannot be moved by it.` }));
   if (s.retired || s.kit.migratedTo) root.append(h('div', { class: 'note bad', text: 'This kit is retired. Do not deposit to a vault you are moving away from.' }));
 
   const a = stepBox('ADDRESS', 'Vault address');

@@ -3,10 +3,16 @@
 // Rule: a leaf is burned as soon as its signature leaves the browser, whether or not the
 // transaction lands. The kit therefore records every revealed leaf and the digest it signed;
 // a revealed leaf may only ever sign that same digest again (a re-send), never another one.
+//
+// Spec section 5: next leaf = max(highest leaf used on-chain, highest leaf in the local record) + 1.
+// Leaves below the highest used on-chain leaf are never filled, even if the vault shows them unused:
+// an older kit file does not know which of them a newer kit already revealed in a transaction that
+// never landed, and signing such a leaf again would give two signatures on one WOTS key.
 import { sign, verify, LEAVES } from './wots.js';
 
 export const LAST_LEAF = LEAVES - 1; // 1023: reserved for RotateKey
 export const ROTATE_KEY = 2;
+export const SCHEME = 'wots-merkle-h10'; // WOTS+ (w=16) under a height-10 Merkle tree
 
 export class LeafReuseError extends Error {
   constructor(msg) { super(msg); this.name = 'LeafReuseError'; }
@@ -37,19 +43,45 @@ export function hexToBytes(h, len) {
   return out;
 }
 
-/** Lowest leaf any new signature may use: never at or below a revealed leaf. */
-function floorLeaf(kit) {
-  return Math.max(kit.nextLeaf, maxRevealed(kit) + 1);
+const checkHighest = (h) => {
+  if (!Number.isInteger(h) || h < -1 || h > LAST_LEAF) {
+    throw new TypeError('highestOnchainUsed must be the highest used on-chain leaf (-1 if none)');
+  }
+  return h;
+};
+
+/**
+ * Lowest leaf any new signature may use: above the kit's own record (nextLeaf, revealed leaves)
+ * and above the highest leaf the vault has used in the current key epoch.
+ */
+function floorLeaf(kit, highestOnchainUsed) {
+  return Math.max(kit.nextLeaf, maxRevealed(kit) + 1, highestOnchainUsed + 1);
 }
 
 /**
- * Smallest leaf >= max(kit.nextLeaf, max(kit.revealed)+1) that the vault has not used.
+ * Highest set bit over the 4 usedBitmap words of the current epoch (word k covers leaves
+ * 256k..256k+255), or -1 if no leaf is used. `words` are BigInts.
+ */
+export function highestUsedLeaf(words) {
+  if (!Array.isArray(words) || words.length !== 4 || !words.every((w) => typeof w === 'bigint' && w >= 0n)) {
+    throw new TypeError('need the 4 usedBitmap words of the epoch');
+  }
+  for (let k = 3; k >= 0; k--) {
+    if (words[k] !== 0n) return k * 256 + words[k].toString(2).length - 1;
+  }
+  return -1;
+}
+
+/**
+ * Smallest leaf >= max(kit.nextLeaf, max(kit.revealed)+1, opts.highestOnchainUsed+1) that the
+ * vault has not used. `opts.highestOnchainUsed` is required (readVault returns it as highestUsed).
  * Leaf 1023 is only returned when `opts.kind` is RotateKey (2).
  */
 export async function nextLeaf(kit, onchainUsed, opts = {}) {
+  const highest = checkHighest(opts.highestOnchainUsed);
   const rotating = opts.kind === ROTATE_KEY;
   const limit = rotating ? LAST_LEAF : LAST_LEAF - 1;
-  for (let l = floorLeaf(kit); l <= limit; l++) {
+  for (let l = floorLeaf(kit, highest); l <= limit; l++) {
     if (!(await onchainUsed(l))) return l;
   }
   throw new LeafExhaustedError(rotating
@@ -57,21 +89,33 @@ export async function nextLeaf(kit, onchainUsed, opts = {}) {
     : 'Only the last leaf is left and it can only rotate the key. Rotate now.');
 }
 
-/** A revealed leaf whose stored digest equals `digestHex` and that the vault has not used yet. */
-export async function findRetryLeaf(kit, digestHex, onchainUsed) {
+/**
+ * A leaf this kit revealed, whose stored digest equals `digestHex`, that the vault has not used and
+ * that is above the highest used on-chain leaf. Anything else is never re-sent.
+ */
+export async function findRetryLeaf(kit, digestHex, onchainUsed, highestOnchainUsed) {
+  const highest = checkHighest(highestOnchainUsed);
   const want = normHex(digestHex);
   for (const l of [...kit.revealed].sort((a, b) => a - b)) {
+    if (l <= highest) continue;
     const d = kit.revealedDigests[l];
     if (d && normHex(d) === want && !(await onchainUsed(l))) return l;
   }
   return null;
 }
 
-/** Throws unless `leaf` may sign `digestHex` for action `kind`. */
-export function checkSignable(kit, leaf, digestHex, kind) {
+/**
+ * Throws unless `leaf` may sign `digestHex` for action `kind`. `highestOnchainUsed` (default -1)
+ * is the highest leaf the vault has used: nothing at or below it is ever signed.
+ */
+export function checkSignable(kit, leaf, digestHex, kind, highestOnchainUsed = -1) {
+  const highest = checkHighest(highestOnchainUsed);
   if (!isLeaf(leaf)) throw new LeafExhaustedError(`Leaf ${leaf} is out of range.`);
   if (leaf === LAST_LEAF && kind !== ROTATE_KEY) {
     throw new LeafExhaustedError('Leaf 1023 may only be used to rotate the key.');
+  }
+  if (leaf <= highest) {
+    throw new LeafReuseError(`Leaf ${leaf} is at or below the highest leaf the vault has used (${highest}). Refusing.`);
   }
   if (kit.revealed.includes(leaf)) {
     const stored = kit.revealedDigests[leaf];
@@ -80,8 +124,8 @@ export function checkSignable(kit, leaf, digestHex, kind) {
     }
     return;
   }
-  if (leaf < floorLeaf(kit)) {
-    throw new LeafReuseError(`Leaf ${leaf} is below the kit's next leaf (${floorLeaf(kit)}). Refusing.`);
+  if (leaf < floorLeaf(kit, highest)) {
+    throw new LeafReuseError(`Leaf ${leaf} is below the kit's next leaf (${floorLeaf(kit, highest)}). Refusing.`);
   }
 }
 
@@ -113,6 +157,8 @@ export function validateKit(kit, chainId) {
   const bad = (m) => { throw new KitInvalidError(`Invalid key kit: ${m}.`); };
   if (kit === null || typeof kit !== 'object' || Array.isArray(kit)) bad('not an object');
   if (kit.v !== 1) bad('unsupported version');
+  // Kits written before the scheme field existed are wots-merkle-h10, the only scheme there is.
+  if (kit.scheme !== undefined && kit.scheme !== SCHEME) bad(`unknown key scheme ${JSON.stringify(kit.scheme)}`);
   if (!Number.isSafeInteger(kit.chainId) || kit.chainId <= 0) bad('chainId missing');
   if (kit.chainId !== chainId) bad(`it belongs to chain ${kit.chainId}, but chain ${chainId} is selected`);
   if (typeof kit.seed !== 'string' || !/^(0x)?[0-9a-fA-F]{64}$/.test(kit.seed)) bad('seed must be 32 bytes of hex');
@@ -134,11 +180,12 @@ export function validateKit(kit, chainId) {
 
 /**
  * Sign `digest32` with `leaf` after the leaf checks, then verify the signature against the key
- * the vault holds on-chain (`onchain = {pubSeed, root}` as bytes). Throws instead of returning
- * a signature that would not verify.
+ * the vault holds on-chain (`onchain = {pubSeed, root, highestUsed?}`, pubSeed/root as bytes;
+ * highestUsed as from readVault, -1 if absent). Throws instead of returning a signature that would
+ * not verify.
  */
 export function signAction(kit, key, leaf, digest32, kind, onchain) {
-  checkSignable(kit, leaf, bytesToHex(digest32), kind);
+  checkSignable(kit, leaf, bytesToHex(digest32), kind, onchain.highestUsed ?? -1);
   const seed = hexToBytes(kit.seed, 32);
   const sig = sign(seed, key.pubSeed, key.leafPks, leaf, digest32);
   if (!verify(onchain.pubSeed, onchain.root, digest32, sig)) {
@@ -150,7 +197,7 @@ export function signAction(kit, key, leaf, digest32, kind, onchain) {
 /** A new, unused kit for `vault`. `seed` must be fresh from crypto.getRandomValues and never reused. */
 export function freshKit(chainId, vault, seed) {
   if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new TypeError('seed must be 32 bytes');
-  return { v: 1, chainId, vault, seed: bytesToHex(seed).slice(2), nextLeaf: 0, revealed: [], revealedDigests: {} };
+  return { v: 1, scheme: SCHEME, chainId, vault, seed: bytesToHex(seed).slice(2), nextLeaf: 0, revealed: [], revealedDigests: {} };
 }
 
 /** 32 fresh random bytes. Every vault and every rotation gets its own. */

@@ -5,7 +5,7 @@ import * as wallet from './lib/wallet.js';
 import { nextLeaf, leavesLeft, ROTATE_KEY, LeafExhaustedError } from './lib/signer.js';
 import { readVault, getBalance, isLeafUsed } from './lib/vault.js';
 import { formatUnits } from './lib/units.js';
-import { state, emit, h, chain, rpcUrl, short, cs, errText, explorerLink, LOW_LEAVES } from './ui/core.js';
+import { state, emit, h, chain, rpcUrl, short, cs, errText, explorerLink, LOW_LEAVES, STALE_KIT, isStaleKit } from './ui/core.js';
 import { renderCreate } from './ui/create.js';
 import { renderOpen } from './ui/open.js';
 import { renderDeposit, renderWithdraw } from './ui/funds.js';
@@ -30,7 +30,7 @@ export async function refreshVault() {
   const [st, bal] = await Promise.all([readVault(url, s.kit.vault), getBalance(url, s.kit.vault)]);
   let next = null;
   try {
-    next = await nextLeaf(s.kit, (l) => isLeafUsed(url, s.kit.vault, l), { kind: ROTATE_KEY });
+    next = await nextLeaf(s.kit, (l) => isLeafUsed(url, s.kit.vault, l), { kind: ROTATE_KEY, highestOnchainUsed: st.highestUsed });
   } catch (e) {
     if (!(e instanceof LeafExhaustedError)) throw e;
   }
@@ -59,6 +59,7 @@ function renderVaultbar() {
   );
   bar.classList.toggle('hot', !s.retired);
   if (s.retired) bar.append(h('div', { class: 'kv wide' }, h('div', { class: 'note bad', text: s.retired })));
+  else if (i && isStaleKit(s.kit, i.highestUsed)) bar.append(h('div', { class: 'kv wide' }, h('div', { class: 'note bad', text: STALE_KIT(i.highestUsed, s.kit.nextLeaf) })));
   else if (s.kit.migratedTo) bar.append(h('div', { class: 'kv wide' }, h('div', { class: 'note warn', text: `This kit was used to migrate to ${cs(s.kit.migratedTo)}. Prefer the new vault's kit.` })));
   else if (i && i.left <= LOW_LEAVES) {
     bar.append(h('div', { class: 'kv wide' }, h('div', { class: 'note warn' },

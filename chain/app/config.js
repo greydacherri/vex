@@ -1,5 +1,5 @@
 // Supported chains. The app is static, so the deployment addresses live here.
-// After a deploy, copy `factory` from chain/deployments/<chainId>.json into the entry below
+// After a deploy, copy `factory` and `verifier` from chain/deployments/<chainId>.json into the entry below
 // (and keep the CSP connect-src in index.html equal to the `rpc` values here + mempool.space;
 // test/config.test.mjs checks both).
 export const CHAINS = {
@@ -9,6 +9,7 @@ export const CHAINS = {
     explorer: 'https://explorer.testnet.chain.robinhood.com',
     currency: 'ETH',
     factory: null, // not deployed yet
+    verifier: null,
   },
   84532: {
     name: 'Base Sepolia',
@@ -16,6 +17,7 @@ export const CHAINS = {
     explorer: 'https://sepolia.basescan.org',
     currency: 'ETH',
     factory: null, // not deployed yet
+    verifier: null,
   },
   31337: {
     name: 'Local (anvil)',
@@ -23,6 +25,7 @@ export const CHAINS = {
     explorer: null,
     currency: 'ETH',
     factory: '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512', // deployments/31337.json
+    verifier: '0x5FbDB2315678afecb367f032d93F642f64180aa3', // deployments/31337.json
   },
 };
 

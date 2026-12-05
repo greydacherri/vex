@@ -5,7 +5,7 @@ import { freshKit, newSeed, bytesToHex } from '../lib/signer.js';
 import { isKeyUsed, predictVault, hasCode, getBalance, tokenInfo } from '../lib/vault.js';
 import { parseAddress, isZeroAddress, sameAddress, formatUnits } from '../lib/units.js';
 import {
-  state, emit, h, chain, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker,
+  state, emit, h, chain, net, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker,
   saveKitStep, kitFilename, passwordPair, deployVault, runAction, waitClick,
 } from './core.js';
 
@@ -47,7 +47,7 @@ async function newKeyAndKit(root, { vaultFor, title }) {
   await saveKitStep(root, {
     text, filename: kitFilename(kit, key, '-new'),
     title: 'Download the NEW kit first',
-    lead: 'Nothing is sent until this new kit is saved. After the transaction confirms, only this kit can spend.',
+    lead: 'Nothing is sent until this new kit is saved. After the transaction confirms, only this kit can spend. Keep every new kit until the vault shows its key.',
   });
   return { kit, key, password, sealed: text, retired: null, info: null };
 }
@@ -123,7 +123,7 @@ export function renderMigrate(root, ctx) {
     const fresh = await newKeyAndKit(root, {
       title: 'Generate the new vault key',
       vaultFor: async (key) => {
-        const v = await predictVault(rpcUrl(), chain().factory, key.pubSeed, key.root);
+        const v = await predictVault(rpcUrl(), net(), key.pubSeed, key.root);
         if (await hasCode(rpcUrl(), v)) throw new Error('A vault already exists for this key. Reload and retry.');
         return v;
       },

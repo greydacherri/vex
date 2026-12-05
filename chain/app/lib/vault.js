@@ -3,7 +3,8 @@
 import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 import { rpc, RpcError } from './rpc.js';
 import { encodeParams, encodeExecute, actionDigest } from './abi.js';
-import { nextLeaf, findRetryLeaf, signAction, markRevealed, bytesToHex, hexToBytes } from './signer.js';
+import { nextLeaf, findRetryLeaf, signAction, markRevealed, highestUsedLeaf, bytesToHex, hexToBytes } from './signer.js';
+import { computeVaultAddress } from './create2.js';
 
 const enc = new TextEncoder();
 const sel = (sig) => bytesToHex(keccak_256(enc.encode(sig)).slice(0, 4));
@@ -15,6 +16,12 @@ export class DigestMismatchError extends Error {
   constructor(local, remote) {
     super(`The vault computes a different digest (${remote}) than this app (${local}). Refusing to sign.`);
     this.name = 'DigestMismatchError';
+  }
+}
+export class VaultAddressMismatchError extends Error {
+  constructor(local, remote) {
+    super(`The network's factory predicts vault ${remote}, but this app computes ${local}. Refusing to use either.`);
+    this.name = 'VaultAddressMismatchError';
   }
 }
 export class KeyMismatchError extends Error {
@@ -66,14 +73,26 @@ export const getCode = (url, a) => rpc(url, 'eth_getCode', [a, 'latest']);
 export const hasCode = async (url, a) => (await getCode(url, a)).length > 2;
 export const getChainId = async (url) => Number(await rpc(url, 'eth_chainId', []));
 
+/**
+ * Vault state at one block: nonce, epoch, key, and `highestUsed`, the highest leaf used in the
+ * current key epoch (-1 if none), read from the 4 public usedBitmap words epoch*4 .. epoch*4+3.
+ * A pinned block number keeps all reads consistent; 'latest' is resolved to a number first.
+ */
 export async function readVault(url, vault, block = 'latest') {
-  const [nonce, epoch, pubSeed, root] = await Promise.all([
-    call(url, vault, sel('nonce()'), block),
-    call(url, vault, sel('epoch()'), block),
-    call(url, vault, sel('pubSeed()'), block),
-    call(url, vault, sel('root()'), block),
+  const at = block === 'latest' ? await rpc(url, 'eth_blockNumber', []) : block;
+  const [nonce, epochH, pubSeed, root] = await Promise.all([
+    call(url, vault, sel('nonce()'), at),
+    call(url, vault, sel('epoch()'), at),
+    call(url, vault, sel('pubSeed()'), at),
+    call(url, vault, sel('root()'), at),
   ]);
-  return { nonce: toBig(nonce), epoch: toBig(epoch), pubSeed: hexToBytes(pubSeed, 32), root: hexToBytes(root, 32) };
+  const epoch = toBig(epochH);
+  const words = await Promise.all([0n, 1n, 2n, 3n].map(async (k) => toBig(
+    await call(url, vault, sel('usedBitmap(uint256)') + word(epoch * 4n + k), at))));
+  return {
+    nonce: toBig(nonce), epoch, pubSeed: hexToBytes(pubSeed, 32), root: hexToBytes(root, 32),
+    highestUsed: highestUsedLeaf(words),
+  };
 }
 
 export async function isLeafUsed(url, vault, leaf) {
@@ -87,16 +106,23 @@ export async function onchainDigest(url, vault, kind, params, block = 'latest') 
   return (await call(url, vault, data, block)).toLowerCase();
 }
 
-/** keccak256(abi.encode(pubSeed, root)), the vault's usedKey id and the factory's salt. */
+/** keccak256(abi.encode(pubSeed, root)), the vault's usedKey id (the factory salt also binds the chain id). */
 export const keyId = (pubSeed, root) => bytesToHex(keccak_256(hexToBytes('0x' + b32Word(pubSeed) + b32Word(root), 64)));
 
 export async function isKeyUsed(url, vault, pubSeed, root) {
   return toBig(await call(url, vault, sel('usedKey(bytes32)') + keyId(pubSeed, root).slice(2))) !== 0n;
 }
 
-export async function predictVault(url, factory, pubSeed, root) {
-  const r = await call(url, factory, sel('predict(bytes32,bytes32)') + b32Word(pubSeed) + b32Word(root));
-  return '0x' + r.slice(-40);
+/**
+ * Vault address for (pubSeed, root) on network `net` = {chainId, factory, verifier} (from config.js).
+ * Computed locally (CREATE2, lib/create2.js); the RPC's factory.predict must agree or this throws.
+ */
+export async function predictVault(url, net, pubSeed, root) {
+  const local = computeVaultAddress({ chainId: net.chainId, factory: net.factory, verifier: net.verifier, pubSeed, root });
+  const r = await call(url, net.factory, sel('predict(bytes32,bytes32)') + b32Word(pubSeed) + b32Word(root));
+  const remote = ('0x' + r.slice(-40)).toLowerCase();
+  if (remote !== local) throw new VaultAddressMismatchError(local, remote);
+  return local;
 }
 
 function decodeString(h) {
@@ -126,7 +152,8 @@ export async function tokenInfo(url, token, holder) {
  * Build signed `execute` calldata for one action. Steps, any failure throws and nothing is signed:
  *  1. read nonce / pubSeed / root at one block; the kit's key must be the vault's current key;
  *  2. digest computed locally (actionDigest) must equal the vault's own digest(kind, params);
- *  3. leaf = a revealed leaf that already signed this exact digest (re-send), else nextLeaf();
+ *  3. leaf = a revealed leaf that already signed this exact digest and is above the highest used
+ *     on-chain leaf (re-send), else nextLeaf(): above both the kit's record and the highest used leaf;
  *  4. sign, and verify the signature against the on-chain key.
  * Returns the updated kit (`kitAfter`, leaf marked revealed): the caller must seal and save it
  * BEFORE the calldata leaves the browser.
@@ -144,8 +171,8 @@ export async function prepareAction({ url, chainId, kit, key, kind, fields }) {
   if (remote !== digestHex) throw new DigestMismatchError(digestHex, remote);
 
   const used = (l) => isLeafUsed(url, kit.vault, l);
-  const retry = await findRetryLeaf(kit, digestHex, used);
-  const leaf = retry ?? await nextLeaf(kit, used, { kind });
+  const retry = await findRetryLeaf(kit, digestHex, used, st.highestUsed);
+  const leaf = retry ?? await nextLeaf(kit, used, { kind, highestOnchainUsed: st.highestUsed });
   const sig = signAction(kit, key, leaf, local, kind, st);
   return {
     leaf, retry: retry !== null, nonce: st.nonce, digestHex, params,

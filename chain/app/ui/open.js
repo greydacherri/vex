@@ -2,7 +2,7 @@
 import { openKit, KitFormatError, KitPasswordError } from '../lib/kit.js';
 import { validateKit, hexToBytes, bytesToHex } from '../lib/signer.js';
 import { readVault, hasCode, isKeyUsed } from '../lib/vault.js';
-import { state, emit, h, chain, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker, deployVault, waitClick } from './core.js';
+import { state, emit, h, chain, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker, deployVault, waitClick, STALE_KIT, isStaleKit } from './core.js';
 
 export function renderOpen(root, ctx) {
   const c = chain();
@@ -86,5 +86,7 @@ async function open(text, password, s, bar, root) {
   }
   state.session = { kit, key, password, sealed: text.trim(), retired, info: null };
   emit();
-  s.status(retired ? 'bad' : 'ok', retired || 'Vault opened.');
+  if (retired) s.status('bad', retired);
+  else if (isStaleKit(kit, st.highestUsed)) s.status('bad', STALE_KIT(st.highestUsed, kit.nextLeaf));
+  else s.status('ok', 'Vault opened.');
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://rpc.testnet.chain.robinhood.com https://sepolia.base.org http://127.0.0.1:8545 https://ethereum-rpc.publicnode.com https://mainnet.base.org https://rpc.mainnet.chain.robinhood.com https://mempool.space; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://rpc.testnet.chain.robinhood.com https://sepolia.base.org http://127.0.0.1:8545 https://ethereum-rpc.publicnode.com https://mainnet.base.org https://rpc.mainnet.chain.robinhood.com https://mempool.space; script-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>QVAULT Chain</title>
 <link rel="stylesheet" href="app.css">
@@ -50,7 +50,7 @@
 </main>
 
 <footer class="wrap foot">
-  <span class="mono-l">No analytics. No server. Reads go only to the network's RPC; transactions go through your wallet.</span>
+  <span class="mono-l">No analytics. No server. Vault reads go to the selected network's RPC; the Scan tab also queries public mainnet RPCs and mempool.space. Transactions go through your wallet.</span>
 </footer>
 </body>
 </html>

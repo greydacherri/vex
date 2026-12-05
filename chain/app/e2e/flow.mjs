@@ -17,11 +17,12 @@ import { validateKit, freshKit, newSeed, bytesToHex, KitInvalidError } from '../
 import { checkRecipient, parseUnits, formatUnits } from '../lib/units.js';
 import {
   prepareAction, simulate, waitReceipt, predictVault, readVault, getBalance, hasCode, isKeyUsed,
-  isLeafUsed, DigestMismatchError, KeyMismatchError, kitFilename,
+  isLeafUsed, DigestMismatchError, KeyMismatchError, VaultAddressMismatchError, kitFilename,
 } from '../lib/vault.js';
 
 const CHAIN_ID = 31337;
 const { rpc: URL, factory } = CHAINS[CHAIN_ID];
+const NET = { ...CHAINS[CHAIN_ID], chainId: CHAIN_ID };
 const PW = 'e2e correct horse battery';
 const ETH = (s) => parseUnits(s, 18);
 let step = 0;
@@ -62,7 +63,7 @@ async function main() {
   // --- create vault
   const seed = newSeed();
   const key = derive(seed);
-  const vault = await predictVault(URL, factory, key.pubSeed, key.root);
+  const vault = await predictVault(URL, NET, key.pubSeed, key.root);
   let sealed = { key, text: await sealKit(freshKit(CHAIN_ID, vault, seed), PW) };
   assert.match(sealed.text, /^QK1\.600000\./);
   await send({ from: dev, to: factory, data: encodeCreate(key.pubSeed, key.root) });
@@ -71,6 +72,11 @@ async function main() {
   assert.equal(bytesToHex(st0.root), bytesToHex(key.root));
   assert.equal(st0.nonce, 0n);
   ok(`vault created at predicted address ${vault}`);
+
+  // --- the vault address is computed locally; an RPC/config disagreement is refused
+  await assert.rejects(predictVault(URL, { ...NET, verifier: alice }, key.pubSeed, key.root), VaultAddressMismatchError);
+  await assert.rejects(predictVault(URL, { ...NET, chainId: 84532 }, key.pubSeed, key.root), VaultAddressMismatchError);
+  ok('local CREATE2 address matches factory.predict; a different verifier or chain id is refused');
 
   // --- kit integrity
   const parts = sealed.text.split('.');
@@ -158,18 +164,45 @@ async function main() {
   assert.equal(await getBalance(URL, vault), ETH('0.45'));
   ok('withdrew 0.05 ETH with the new key, leaf 0');
 
+  // --- stale kit (spec section 5): K1 = kit after leaf 0. K2 reveals leaf 1 but its tx never lands;
+  //     K3, K4 land leaves 2 and 3. Opening K1 again must pick a leaf above 3, never the unused gap 1.
+  {
+    const k1Text = sealed.text;
+    const lost = await prepareAction({ url: URL, chainId: CHAIN_ID, kit: await openKit(sealed.text, PW), key: key2, kind: 0, fields: { to, amount: ETH('0.01') } });
+    assert.equal(lost.leaf, 1); // signature revealed, never broadcast
+    sealed = { ...sealed, text: await sealKit(lost.kitAfter, PW) };
+    r = await execute(dev, sealed, 0, { to, amount: ETH('0.02') });
+    sealed = r.sealed;
+    assert.equal(r.p.leaf, 2);
+    r = await execute(dev, sealed, 0, { to, amount: ETH('0.03') });
+    sealed = r.sealed;
+    assert.equal(r.p.leaf, 3);
+    const st = await readVault(URL, vault);
+    assert.equal(st.highestUsed, 3);
+    assert.equal(await isLeafUsed(URL, vault, 1), false); // the gap an older kit could have filled
+    const k1 = await openKit(k1Text, PW);
+    assert.ok(st.highestUsed >= k1.nextLeaf, 'the app warns: this is not your newest kit file');
+    r = await execute(dev, { key: key2, text: k1Text }, 0, { to, amount: ETH('0.04') });
+    assert.ok(r.p.leaf > st.highestUsed, `stale kit picked leaf ${r.p.leaf}`);
+    assert.equal(r.p.leaf, 4);
+    assert.equal(r.p.retry, false);
+    sealed = r.sealed;
+    assert.equal(await getBalance(URL, vault), ETH('0.36'));
+  }
+  ok('stale kit (next leaf 1) after leaves 2 and 3 landed signs with leaf 4, not the unused gap leaf 1');
+
   // --- migrate everything to a new vault (fresh seed)
   const seed3 = newSeed();
   const key3 = derive(seed3);
-  const vault2 = await predictVault(URL, factory, key3.pubSeed, key3.root);
+  const vault2 = await predictVault(URL, NET, key3.pubSeed, key3.root);
   await sealKit(freshKit(CHAIN_ID, vault2, seed3), PW); // new kit saved before anything is sent
   await send({ from: dev, to: factory, data: encodeCreate(key3.pubSeed, key3.root) });
   assert.ok(await hasCode(URL, vault2));
   r = await execute(dev, sealed, 3, { newVault: vault2, tokens: [] });
-  assert.equal(r.p.leaf, 1);
+  assert.equal(r.p.leaf, 5);
   assert.equal(await getBalance(URL, vault), 0n);
-  assert.equal(await getBalance(URL, vault2), ETH('0.45'));
-  ok(`migrated 0.45 ETH to new vault ${vault2}`);
+  assert.equal(await getBalance(URL, vault2), ETH('0.36'));
+  ok(`migrated 0.36 ETH to new vault ${vault2}`);
 
   console.log(`\nPASS ${step} checks`);
 }

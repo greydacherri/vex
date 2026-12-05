@@ -14,7 +14,7 @@ Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532).
 - `script/`: `Deploy.s.sol` and the owner's deploy steps in `script/README.md`.
 - `deployments/<chainId>.json`: addresses and code hashes written by the deploy script.
 - `gas/`: committed gas output (`actions/*.txt`, `vault.txt`, `verifier.txt`).
-- `scripts/`: `make-vectors.mjs` (test vectors) and `render-proof.mjs` (see Proof below).
+- `scripts/`: `make-vectors.mjs` (test vectors) and `render-proof.mjs` (see Proof below; it also renders `app/lib/create2-params.js`, the pinned `QVault` creation code, from `test/vectors/create2.json`).
 
 ## Run the tests
 
@@ -70,20 +70,20 @@ Not deployed yet. Addresses and code hashes will appear here from `deployments/8
 
 | Contract | Address | Code hash (keccak256 of runtime code) |
 |---|---|---|
-| QVaultFactory | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` | `0xd561038b37ed814e9885b659d6d251a6ff9a850e69db31b872e3bc98279e618a` |
+| QVaultFactory | `0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512` | `0xd7cec6e60748d5bc46121b021aa28c452647eea4ddf02ee4731bd00fefd9d161` |
 | WotsMerkleVerifier | `0x5FbDB2315678afecb367f032d93F642f64180aa3` | `0x8d496beb8ac81a2daa3dc4e79a61a84f32019fcfee5bc64f76e150f2c65af250` |
 
-Built from commit `1a07249`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
+Built from commit `ff3d4ad`. Anvil deploys from the default dev account are deterministic, so these addresses repeat on every fresh anvil.
 
 #### Gas
 
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
-| Factory `create` (new vault) | 1,055,279 | 1,077,367 |
-| `execute` TransferETH | 267,862 | 329,446 |
-| `execute` TransferERC20 | 273,681 | 335,585 |
-| `execute` RotateKey | 294,885 | 357,165 |
-| `execute` Migrate (ETH + 1 token) | 288,718 | 350,918 |
+| Factory `create` (new vault) | 1,055,344 | 1,077,432 |
+| `execute` TransferETH | 278,677 | 340,201 |
+| `execute` TransferERC20 | 269,319 | 331,211 |
+| `execute` RotateKey | 296,988 | 359,196 |
+| `execute` Migrate (ETH + 1 token) | 282,229 | 344,465 |
 | Verifier `verify` alone (median, `gas/verifier.txt`) | 107,546 | n/a |
 
 Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*.txt`), so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). **Execution gas** is a `gasleft()` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an `execute` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
@@ -91,7 +91,7 @@ Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|
 | QVault | 1,109,783 | 4,917 |
-| QVaultFactory | 1,332,746 | 6,117 |
+| QVaultFactory | 1,336,425 | 6,134 |
 | WotsMerkleVerifier | 320,345 | 1,266 |
 
 Real testnet costs can differ (for example L2 data fees).
@@ -100,6 +100,10 @@ Real testnet costs can differ (for example L2 data fees).
 ## Security notes
 
 - Each leaf signs once. Signing twice with one leaf can leak the key, so the app tracks used leaves and the contract refuses a spent leaf. Never sign from two copies of the same key kit at once.
-- The key kit (`.qk1` file plus its password) is the only way to spend. Keep encrypted backups in more than one place. Lose it and the funds are stuck; there is no recovery.
+- The key kit (the `qvault-kit-….txt` file the app saves, a sealed QK1 text, plus its password) is the only way to spend. Keep encrypted backups in more than one place. Lose it and the funds are stuck; there is no recovery.
+- Every signature saves a newer kit file (its name ends in `-leaf<N>.txt`). Always open the kit file with the highest leaf number; keep older ones only as backups. The app reads the vault's used-leaf bitmap and never signs at or below the highest leaf the vault has used, and warns when an opened kit is older than that. Residual risk: if the newest kit revealed a leaf whose transaction never landed, and nothing landed after it, the chain cannot show that leaf; only that newest kit records it, so an older kit could sign it again.
+- A signed action that never landed stays executable by anyone until the vault nonce moves; to cancel it, perform any other action.
+- A vault address is valid only on the chain it was created for: the factory's CREATE2 salt is `keccak256(abi.encode(block.chainid, pubSeed, root))`, so the same key gives a different address on every chain even where the factory address is the same. Never use a kit on another network. The app computes the vault address itself (CREATE2 with the factory and verifier from `app/config.js` and the pinned `QVault` creation code) and refuses to continue if the RPC's `factory.predict` returns something else.
+- When rotating or migrating, keep every new kit until the vault shows its key.
 - Rotate to a fresh key before the leaves run out (the last leaf can only rotate).
 - Experimental and not audited. Use throwaway testnet funds only.
