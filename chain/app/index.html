@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://rpc.testnet.chain.robinhood.com https://sepolia.base.org http://127.0.0.1:8545 https://mempool.space; script-src 'self'">
+<meta name="referrer" content="no-referrer">
+<title>QVAULT Chain</title>
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="#create"><span class="mark">Q</span>QVAULT <em>chain</em></a>
+    <div class="top-r">
+      <label class="mono-l" for="chain">Network</label>
+      <select id="chain"></select>
+      <button id="connect" class="pill ghost sm" type="button">Connect wallet</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="tagline">Hash-based post-quantum vault. Each spend uses a one-time key; the key never leaves this page.</p>
+  <p class="testnet">Testnet only. Unaudited. Do not deposit real funds.</p>
+  <div id="chainNote" class="note warn" hidden></div>
+
+  <nav class="tabs" id="tabs">
+    <a href="#create" data-screen="create">Create vault</a>
+    <a href="#open" data-screen="open">Open vault</a>
+    <a href="#deposit" data-screen="deposit" class="needs-vault">Deposit</a>
+    <a href="#withdraw" data-screen="withdraw" class="needs-vault">Withdraw</a>
+    <a href="#rotate" data-screen="rotate" class="needs-vault">Rotate key</a>
+    <a href="#migrate" data-screen="migrate" class="needs-vault">Migrate</a>
+  </nav>
+
+  <section id="vaultbar" class="box vaultbar" hidden></section>
+
+  <section class="screen" id="screen-create" hidden></section>
+  <section class="screen" id="screen-open" hidden></section>
+  <section class="screen" id="screen-deposit" hidden></section>
+  <section class="screen" id="screen-withdraw" hidden></section>
+  <section class="screen" id="screen-rotate" hidden></section>
+  <section class="screen" id="screen-migrate" hidden></section>
+</main>
+
+<footer class="wrap foot">
+  <span class="mono-l">No analytics. No server. Reads go only to the network's RPC; transactions go through your wallet.</span>
+</footer>
+</body>
+</html>

@@ -1,0 +1,251 @@
+// Shared UI state and helpers. DOM is built with h(); untrusted text only ever goes to textContent.
+import { CHAINS } from '../config.js';
+import * as wallet from '../lib/wallet.js';
+import { sealKit } from '../lib/kit.js';
+import { prepareAction, simulate, waitReceipt, predictVault, hasCode, readVault } from '../lib/vault.js';
+import { encodeCreate } from '../lib/abi.js';
+import { bytesToHex } from '../lib/signer.js';
+import { toChecksumAddress, sameAddress } from '../lib/units.js';
+
+export const state = {
+  chainId: null,
+  account: null,
+  // { kit, key, password, sealed, retired: string|null, vaultInfo }
+  session: null,
+  listeners: new Set(),
+};
+
+export const chain = () => CHAINS[state.chainId];
+export const rpcUrl = () => chain().rpc;
+export const emit = () => state.listeners.forEach((f) => f());
+
+// ----------------------------------------------------------------- DOM
+
+export function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'text') el.textContent = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c));
+  return el;
+}
+
+export const note = (kind, text) => h('div', { class: `note ${kind}`, text });
+export const short = (a) => `${a.slice(0, 8)}…${a.slice(-6)}`;
+export const cs = (a) => toChecksumAddress(a);
+export const errText = (e) => (e && e.message ? e.message : String(e));
+
+export function explorerLink(kind, value) {
+  const ex = chain().explorer;
+  if (!ex) return h('code', { text: value });
+  return h('a', { href: `${ex}/${kind}/${value}`, target: '_blank', rel: 'noreferrer noopener', class: 'mono', text: value });
+}
+
+/** A labelled step box; returns { box, body, status(kind, text) }. */
+export function stepBox(no, title, lead) {
+  const statusEl = h('div');
+  const body = h('div');
+  const box = h('div', { class: 'box' }, h('span', { class: 'step-no', text: no }), h('h3', { text: title }),
+    lead ? h('p', { class: 'lead', text: lead }) : null, body, statusEl);
+  return {
+    box, body,
+    status(kind, text) { statusEl.replaceChildren(kind ? note(kind, text) : ''); },
+  };
+}
+
+export function waitClick(btn) {
+  return new Promise((res) => btn.addEventListener('click', () => res(), { once: true }));
+}
+
+/** Show a progress bar element; returns { el, set(fraction) }. */
+export function progressBar() {
+  const i = h('i');
+  return { el: h('div', { class: 'bar' }, i), set: (f) => { i.style.width = `${Math.round(f * 100)}%`; } };
+}
+
+// ----------------------------------------------------------------- key derivation in a worker
+
+export function deriveInWorker(seed, onProgress) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(new URL('../lib/derive-worker.js', import.meta.url), { type: 'module' });
+    w.onmessage = (ev) => {
+      const m = ev.data;
+      if (m.progress !== undefined) onProgress?.(m.progress);
+      else if (m.key) { w.terminate(); resolve(m.key); } else { w.terminate(); reject(new Error(m.error || 'derive failed')); }
+    };
+    w.onerror = (e) => { w.terminate(); reject(new Error(e.message || 'worker error')); };
+    w.postMessage({ seed });
+  });
+}
+
+// ----------------------------------------------------------------- kit files
+
+export function kitFilename(kit, tag = '') {
+  return `qvault-kit-${kit.chainId}-${kit.vault.slice(2, 10).toLowerCase()}-leaf${kit.nextLeaf}${tag}.txt`;
+}
+
+function downloadText(text, filename) {
+  const url = URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' }));
+  const a = h('a', { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/**
+ * Renders a "save this kit" step into `parent` and resolves once the user has downloaded it
+ * (or copied it and ticked that it is saved). Nothing that depends on the kit is broadcast before.
+ */
+export function saveKitStep(parent, { text, filename, title, lead }) {
+  return new Promise((resolve) => {
+    const s = stepBox('SAVE', title, lead);
+    const done = () => { s.box.classList.add('done'); resolve(); };
+    const dl = h('button', { class: 'pill', type: 'button', text: `Download ${filename}` });
+    const ta = h('textarea', { readonly: true, rows: 3 });
+    ta.value = text;
+    const copy = h('button', { class: 'pill ghost sm', type: 'button', text: 'Copy text instead' });
+    const tick = h('input', { type: 'checkbox' });
+    const tickL = h('label', { class: 'radio' }, tick, 'I copied it somewhere safe');
+    tickL.hidden = true;
+    dl.addEventListener('click', () => { downloadText(text, filename); s.status('ok', 'Downloaded. Keep it with your other backups.'); done(); });
+    copy.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(text); tickL.hidden = false; s.status('info', 'Copied. Paste it into a file before you continue.'); } catch (e) { s.status('bad', errText(e)); }
+    });
+    tick.addEventListener('change', () => { if (tick.checked) done(); });
+    s.body.append(h('div', { class: 'btns' }, dl, copy), tickL, h('label', { text: 'Sealed kit (QK1)' }), ta);
+    s.box.classList.add('hot');
+    parent.append(s.box);
+  });
+}
+
+// ----------------------------------------------------------------- wallet
+
+export async function ensureAccount() {
+  if (!state.account) { state.account = await wallet.connect(); emit(); }
+  return state.account;
+}
+
+/** Send through the wallet and wait for the receipt via the configured RPC. */
+export async function sendAndWait(tx, s) {
+  const from = await ensureAccount();
+  s.status('info', 'Confirm the transaction in your wallet…');
+  const hash = await wallet.sendTransaction(state.chainId, { from, ...tx });
+  s.status('info', `Sent ${hash}. Waiting for the receipt…`);
+  const r = await waitReceipt(rpcUrl(), hash);
+  return { hash, receipt: r };
+}
+
+// ----------------------------------------------------------------- the signed-action pipeline
+
+/**
+ * confirm -> sign (digest checked against the vault, signature self-verified) -> re-seal and
+ * save the kit with the leaf marked revealed -> simulate -> broadcast through the wallet.
+ * `rows` is a list of [label, value] shown for confirmation. `extendKit` may add fields to the
+ * updated kit before it is sealed (e.g. migratedTo). Resolves with the receipt, or null if cancelled.
+ */
+export async function runAction(parent, { kind, fields, rows, extendKit }) {
+  const sess = state.session;
+  const c = chain();
+  // 1. explicit confirmation
+  const conf = stepBox('CONFIRM', 'Check every line', 'Signing uses one one-time leaf of your key. It cannot be undone.');
+  conf.box.classList.add('confirm', 'hot');
+  conf.body.append(h('dl', {}, [
+    ...rows,
+    ['Network', `${c.name} (chain ${state.chainId})`],
+    ['From vault', cs(sess.kit.vault)],
+  ].flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { class: /^0x/.test(v) ? 'mono' : '', text: v })])));
+  const go = h('button', { class: 'pill', type: 'button', text: 'Sign' });
+  const cancel = h('button', { class: 'pill ghost', type: 'button', text: 'Cancel' });
+  conf.body.append(h('div', { class: 'btns' }, go, cancel));
+  parent.append(conf.box);
+  const choice = await Promise.race([waitClick(go).then(() => true), waitClick(cancel).then(() => false)]);
+  go.disabled = true; cancel.disabled = true;
+  if (!choice) { conf.status('info', 'Cancelled. Nothing was signed.'); return null; }
+
+  // 2. sign
+  conf.status('info', 'Checking the digest with the vault and signing…');
+  let p;
+  try {
+    p = await prepareAction({ url: c.rpc, chainId: state.chainId, kit: sess.kit, key: sess.key, kind, fields });
+  } catch (e) {
+    conf.status('bad', errText(e)); return null;
+  }
+  let kitAfter = extendKit ? extendKit(p.kitAfter) : p.kitAfter;
+  // From here the leaf counts as burned: keep the updated kit in memory at once.
+  const sealed = await sealKit(kitAfter, sess.password);
+  sess.kit = kitAfter; sess.sealed = sealed;
+  emit();
+  conf.status('ok', `Signed with leaf ${p.leaf}${p.retry ? ' (re-send of the same action)' : ''}; signature verified locally.`);
+
+  // 3. save before broadcast
+  await saveKitStep(parent, {
+    text: sealed, filename: kitFilename(kitAfter),
+    title: 'Save the updated kit before sending',
+    lead: `Leaf ${p.leaf} is now spent. This kit records it so it is never used for anything else. Replace your old kit file with this one.`,
+  });
+
+  // 4. broadcast
+  const b = stepBox('SEND', 'Broadcast');
+  const send = h('button', { class: 'pill', type: 'button', text: 'Send transaction' });
+  b.body.append(h('div', { class: 'btns' }, send));
+  b.box.classList.add('hot');
+  parent.append(b.box);
+  for (;;) {
+    await waitClick(send);
+    send.disabled = true;
+    try {
+      const from = await ensureAccount();
+      const tx = { to: sess.kit.vault, data: p.calldata };
+      b.status('info', 'Simulating…');
+      await simulate(c.rpc, { from, ...tx });
+      const { hash, receipt } = await sendAndWait(tx, b);
+      b.status('ok', `Confirmed in block ${Number(receipt.blockNumber)}.`);
+      b.body.append(h('p', {}, 'Transaction: ', explorerLink('tx', hash)));
+      b.box.classList.remove('hot');
+      return receipt;
+    } catch (e) {
+      b.status('bad', `${errText(e)} The leaf stays spent; re-sending is only possible for this exact action.`);
+      send.disabled = false;
+      send.textContent = 'Try sending again';
+    }
+  }
+}
+
+export const LOW_LEAVES = 32;
+export const MIN_PASSWORD = 12;
+
+/** Two password fields; get() returns the password or throws a user-facing error. */
+export function passwordPair(label = 'Kit password') {
+  const a = h('input', { type: 'password', autocomplete: 'new-password' });
+  const b = h('input', { type: 'password', autocomplete: 'new-password' });
+  return {
+    el: h('div', {}, h('label', { text: `${label} (at least ${MIN_PASSWORD} characters)` }), a, h('label', { text: 'Repeat password' }), b),
+    get() {
+      if (a.value.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters.`);
+      if (a.value !== b.value) throw new Error('The two passwords differ.');
+      return a.value;
+    },
+  };
+}
+
+/** Deploy the vault for `key` through the factory (wallet tx) and check it holds that key. */
+export async function deployVault(expected, key, s) {
+  const url = rpcUrl();
+  const factory = chain().factory;
+  const predicted = await predictVault(url, factory, key.pubSeed, key.root);
+  if (!sameAddress(predicted, expected)) throw new Error(`The factory predicts ${predicted}, not ${expected}. Refusing to deploy.`);
+  if (!(await hasCode(url, expected))) {
+    await simulate(url, { from: await ensureAccount(), to: factory, data: encodeCreate(key.pubSeed, key.root) });
+    await sendAndWait({ to: factory, data: encodeCreate(key.pubSeed, key.root) }, s);
+  }
+  const st = await readVault(url, expected);
+  if (bytesToHex(st.root) !== bytesToHex(key.root) || bytesToHex(st.pubSeed) !== bytesToHex(key.pubSeed)) {
+    throw new Error('The deployed vault does not hold this key.');
+  }
+  return st;
+}

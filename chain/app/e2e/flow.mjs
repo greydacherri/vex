@@ -1,0 +1,176 @@
+// End-to-end flow against a local anvil (chain 31337) with the factory from deployments/31337.json.
+// Drives the app's own libraries (wots, abi, kit, signer, vault, rpc) exactly as the UI does; no browser.
+//
+//   anvil &                                   # fresh chain, default accounts
+//   DEPLOYER_KEY=<anvil account 0 key> forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
+//   node app/e2e/flow.mjs
+//
+// Transactions are sent from anvil's unlocked dev account with eth_sendTransaction.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { CHAINS } from '../config.js';
+import { rpc } from '../lib/rpc.js';
+import { deriveKey } from '../lib/wots.js';
+import { encodeCreate } from '../lib/abi.js';
+import { sealKit, openKit, KitPasswordError, KitFormatError } from '../lib/kit.js';
+import { validateKit, freshKit, newSeed, bytesToHex, KitInvalidError } from '../lib/signer.js';
+import { checkRecipient, parseUnits, formatUnits } from '../lib/units.js';
+import {
+  prepareAction, simulate, waitReceipt, predictVault, readVault, getBalance, hasCode, isKeyUsed,
+  isLeafUsed, DigestMismatchError, KeyMismatchError,
+} from '../lib/vault.js';
+
+const CHAIN_ID = 31337;
+const { rpc: URL, factory } = CHAINS[CHAIN_ID];
+const PW = 'e2e correct horse battery';
+const ETH = (s) => parseUnits(s, 18);
+let step = 0;
+const ok = (msg) => console.log(`  ok ${++step} - ${msg}`);
+
+async function send(tx) {
+  const hash = await rpc(URL, 'eth_sendTransaction', [tx]);
+  return waitReceipt(URL, hash, { intervalMs: 200 });
+}
+
+function derive(seed) {
+  const t = Date.now();
+  const key = deriveKey(seed);
+  console.log(`     (deriveKey ${Date.now() - t} ms)`);
+  return key;
+}
+
+/** Same order as the UI: sign -> seal updated kit (user saves it) -> simulate -> broadcast. */
+async function execute(from, sealed, kind, fields) {
+  const kit = validateKit(await openKit(sealed.text, PW), CHAIN_ID);
+  const p = await prepareAction({ url: URL, chainId: CHAIN_ID, kit, key: sealed.key, kind, fields });
+  const resealed = await sealKit(p.kitAfter, PW); // saved BEFORE anything is broadcast
+  const tx = { from, to: kit.vault, data: p.calldata };
+  await simulate(URL, tx);
+  await send(tx);
+  return { p, sealed: { ...sealed, text: resealed } };
+}
+
+async function main() {
+  // --- preflight
+  assert.equal(Number(await rpc(URL, 'eth_chainId', [])), CHAIN_ID, 'anvil must run on 31337');
+  const dep = JSON.parse(readFileSync(new globalThis.URL('../../deployments/31337.json', import.meta.url), 'utf8'));
+  assert.equal(factory.toLowerCase(), dep.factory.toLowerCase(), 'config.js factory must match deployments/31337.json');
+  assert.ok(await hasCode(URL, factory), 'factory not deployed: run script/Deploy.s.sol against anvil first');
+  const [dev, alice] = await rpc(URL, 'eth_accounts', []);
+  ok(`anvil up, factory ${factory}`);
+
+  // --- create vault
+  const seed = newSeed();
+  const key = derive(seed);
+  const vault = await predictVault(URL, factory, key.pubSeed, key.root);
+  let sealed = { key, text: await sealKit(freshKit(CHAIN_ID, vault, seed), PW) };
+  assert.match(sealed.text, /^QK1\.600000\./);
+  await send({ from: dev, to: factory, data: encodeCreate(key.pubSeed, key.root) });
+  assert.ok(await hasCode(URL, vault));
+  const st0 = await readVault(URL, vault);
+  assert.equal(bytesToHex(st0.root), bytesToHex(key.root));
+  assert.equal(st0.nonce, 0n);
+  ok(`vault created at predicted address ${vault}`);
+
+  // --- kit integrity
+  const parts = sealed.text.split('.');
+  const ct = parts[4];
+  parts[4] = ct.slice(0, 10) + (ct[10] === 'A' ? 'B' : 'A') + ct.slice(11);
+  await assert.rejects(openKit(parts.join('.'), PW), KitPasswordError);
+  await assert.rejects(openKit(sealed.text.slice(0, 50), PW), KitFormatError);
+  await assert.rejects(openKit(sealed.text, 'wrong password'), KitPasswordError);
+  assert.throws(() => validateKit({ ...freshKit(CHAIN_ID, vault, seed) }, 84532), KitInvalidError);
+  ok('tampered kit fails to open; wrong password and wrong chain are refused');
+
+  // --- deposit 1 ETH
+  await send({ from: dev, to: vault, value: '0x' + ETH('1').toString(16) });
+  assert.equal(await getBalance(URL, vault), ETH('1'));
+  ok('deposited 1 ETH');
+
+  // --- recipient guards
+  assert.throws(() => checkRecipient('0x' + '00'.repeat(20), vault), /zero address/);
+  assert.throws(() => checkRecipient(vault, vault), /vault itself/);
+  assert.throws(() => checkRecipient('0x1234', vault), /40 hex/);
+  const to = checkRecipient(alice, vault);
+  ok('recipient guards refuse zero address and the vault itself');
+
+  // --- digest cross-check: a wrong chain id gives a local digest the vault does not compute
+  {
+    const kit = await openKit(sealed.text, PW);
+    await assert.rejects(
+      prepareAction({ url: URL, chainId: 1, kit, key, kind: 0, fields: { to, amount: ETH('0.4') } }),
+      DigestMismatchError,
+    );
+    assert.equal(await isLeafUsed(URL, vault, 0), false);
+  }
+  ok('refuses to sign when the local digest differs from vault.digest()');
+
+  // --- withdraw 0.4 ETH (leaf 0)
+  const aliceBefore = await getBalance(URL, alice);
+  let r = await execute(dev, sealed, 0, { to, amount: ETH('0.4') });
+  sealed = r.sealed;
+  assert.equal(r.p.leaf, 0);
+  assert.equal(await getBalance(URL, vault), ETH('0.6'));
+  assert.equal(await getBalance(URL, alice) - aliceBefore, ETH('0.4'));
+  assert.deepEqual((await openKit(sealed.text, PW)).revealed, [0]);
+  ok(`withdrew 0.4 ETH with leaf 0; vault balance ${formatUnits(await getBalance(URL, vault))} ETH`);
+
+  // --- second withdrawal: the first attempt is signed and saved but never lands (lost tx);
+  //     re-sending the same action reuses leaf 1 for the same digest only.
+  {
+    const kit = await openKit(sealed.text, PW);
+    const lost = await prepareAction({ url: URL, chainId: CHAIN_ID, kit, key, kind: 0, fields: { to, amount: ETH('0.1') } });
+    assert.equal(lost.leaf, 1);
+    sealed = { ...sealed, text: await sealKit(lost.kitAfter, PW) };
+  }
+  r = await execute(dev, sealed, 0, { to, amount: ETH('0.1') });
+  sealed = r.sealed;
+  assert.equal(r.p.leaf, 1);
+  assert.equal(r.p.retry, true);
+  assert.equal(await getBalance(URL, vault), ETH('0.5'));
+  ok('second withdrawal uses leaf 1 (re-send of the same digest after a lost tx)');
+
+  // --- rotate key (leaf 2) to a fresh seed
+  const seed2 = newSeed();
+  const key2 = derive(seed2);
+  assert.equal(await isKeyUsed(URL, vault, key2.pubSeed, key2.root), false);
+  const newKitText = await sealKit(freshKit(CHAIN_ID, vault, seed2), PW); // saved before broadcast
+  r = await execute(dev, sealed, 2, { newPubSeed: key2.pubSeed, newRoot: key2.root });
+  assert.equal(r.p.leaf, 2);
+  const st1 = await readVault(URL, vault);
+  assert.equal(bytesToHex(st1.root), bytesToHex(key2.root));
+  assert.equal(st1.epoch, 1n);
+  await assert.rejects(
+    prepareAction({ url: URL, chainId: CHAIN_ID, kit: await openKit(r.sealed.text, PW), key, kind: 0, fields: { to, amount: 1n } }),
+    KeyMismatchError,
+  );
+  sealed = { key: key2, text: newKitText };
+  ok('rotated with leaf 2; old kit is retired (refused), epoch 1');
+
+  // --- the new key starts again at leaf 0
+  r = await execute(dev, sealed, 0, { to, amount: ETH('0.05') });
+  sealed = r.sealed;
+  assert.equal(r.p.leaf, 0);
+  assert.equal(await getBalance(URL, vault), ETH('0.45'));
+  ok('withdrew 0.05 ETH with the new key, leaf 0');
+
+  // --- migrate everything to a new vault (fresh seed)
+  const seed3 = newSeed();
+  const key3 = derive(seed3);
+  const vault2 = await predictVault(URL, factory, key3.pubSeed, key3.root);
+  await sealKit(freshKit(CHAIN_ID, vault2, seed3), PW); // new kit saved before anything is sent
+  await send({ from: dev, to: factory, data: encodeCreate(key3.pubSeed, key3.root) });
+  assert.ok(await hasCode(URL, vault2));
+  r = await execute(dev, sealed, 3, { newVault: vault2, tokens: [] });
+  assert.equal(r.p.leaf, 1);
+  assert.equal(await getBalance(URL, vault), 0n);
+  assert.equal(await getBalance(URL, vault2), ETH('0.45'));
+  ok(`migrated 0.45 ETH to new vault ${vault2}`);
+
+  console.log(`\nPASS ${step} checks`);
+}
+
+main().catch((e) => {
+  console.error('\nFAIL', e);
+  process.exit(1);
+});

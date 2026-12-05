@@ -1,0 +1,166 @@
+// Rotate key (same vault, fresh key) and Migrate (fresh vault, move everything).
+// Both always use a NEW random seed and make the user save the NEW kit before anything is sent.
+import { sealKit, openKit } from '../lib/kit.js';
+import { freshKit, newSeed, bytesToHex } from '../lib/signer.js';
+import { isKeyUsed, predictVault, hasCode, getBalance, tokenInfo } from '../lib/vault.js';
+import { parseAddress, isZeroAddress, sameAddress, formatUnits } from '../lib/units.js';
+import {
+  state, emit, h, chain, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker,
+  saveKitStep, kitFilename, passwordPair, deployVault, runAction, waitClick,
+} from './core.js';
+
+/** Steps shared by both: generate + derive a fresh key, then seal and save its kit. */
+async function newKeyAndKit(root, { vaultFor, title }) {
+  const s1 = stepBox('NEW KEY', title, 'A fresh random seed is generated. It is never the same as any earlier key.');
+  const gen = h('button', { class: 'pill', type: 'button', text: 'Generate new key' });
+  const bar = progressBar();
+  bar.el.hidden = true;
+  s1.body.append(bar.el, h('div', { class: 'btns' }, gen));
+  root.append(s1.box);
+  await waitClick(gen);
+  gen.disabled = true;
+  bar.el.hidden = false;
+  const seed = newSeed();
+  const key = await deriveInWorker(seed, bar.set);
+  const vault = cs(await vaultFor(key));
+  s1.status('ok', 'New key ready.');
+  s1.box.classList.add('done');
+
+  const s2 = stepBox('NEW KIT', 'Seal the new kit', 'A password for the new kit (it may equal the old one).');
+  const pw = passwordPair('New kit password');
+  const seal = h('button', { class: 'pill', type: 'button', text: 'Seal new kit' });
+  s2.body.append(pw.el, h('div', { class: 'btns' }, seal));
+  root.append(s2.box);
+  const kit = freshKit(state.chainId, vault, seed);
+  let password; let text;
+  for (;;) {
+    await waitClick(seal);
+    try {
+      password = pw.get();
+      seal.disabled = true;
+      text = await sealKit(kit, password);
+      await openKit(text, password);
+      break;
+    } catch (e) { s2.status('bad', errText(e)); seal.disabled = false; }
+  }
+  s2.box.classList.add('done');
+  await saveKitStep(root, {
+    text, filename: kitFilename(kit, '-new'),
+    title: 'Download the NEW kit first',
+    lead: 'Nothing is sent until this new kit is saved. After the transaction confirms, only this kit can spend.',
+  });
+  return { kit, key, password, sealed: text, retired: null, info: null };
+}
+
+function refuseIfRetired(root) {
+  const s = state.session;
+  if (!s.retired) return false;
+  root.append(h('div', { class: 'note bad', text: s.retired }));
+  return true;
+}
+
+export function renderRotate(root, ctx) {
+  root.append(h('h2', { text: 'Rotate key' }),
+    h('p', { class: 'lead', text: 'Replace this vault\'s key with a fresh one: 1024 new leaves, same address, funds stay put. Uses one leaf of the current key (leaf 1023 is kept for this).' }));
+  if (refuseIfRetired(root)) return;
+  const vault = state.session.kit.vault;
+  (async () => {
+    const fresh = await newKeyAndKit(root, {
+      title: 'Generate the new key',
+      vaultFor: async (key) => {
+        if (await isKeyUsed(rpcUrl(), vault, key.pubSeed, key.root)) throw new Error('This key was used before. Reload and retry.');
+        return vault;
+      },
+    });
+    const receipt = await runAction(root, {
+      kind: 2,
+      fields: { newPubSeed: fresh.key.pubSeed, newRoot: fresh.key.root },
+      rows: [['Action', 'Rotate to a new key'], ['New key root', bytesToHex(fresh.key.root)]],
+    });
+    if (!receipt) return;
+    state.session = fresh;
+    emit();
+    root.append(h('div', { class: 'note ok', text: 'Key rotated. Your previous kit is retired and can no longer sign. Keep the new kit.' }));
+    await ctx.refreshVault();
+  })().catch((e) => root.append(h('div', { class: 'note bad', text: errText(e) })));
+}
+
+function parseTokens(text, vault) {
+  const list = text.split(/[\s,]+/).filter(Boolean).map((t) => parseAddress(t, 'Token address'));
+  const seen = new Set();
+  for (const t of list) {
+    if (isZeroAddress(t) || sameAddress(t, vault)) throw new Error(`${t} is not a token contract.`);
+    if (seen.has(t.toLowerCase())) throw new Error(`${t} is listed twice.`);
+    seen.add(t.toLowerCase());
+  }
+  return list;
+}
+
+export function renderMigrate(root, ctx) {
+  root.append(h('h2', { text: 'Migrate' }),
+    h('p', { class: 'lead', text: 'Move all ETH and the listed tokens to a brand-new vault with a fresh key. Uses one leaf of the current key.' }));
+  if (refuseIfRetired(root)) return;
+  const old = state.session;
+  const s0 = stepBox('TOKENS', 'Tokens to move', 'ERC-20 contract addresses, one per line. ETH always moves. Tokens not listed stay behind.');
+  const ta = h('textarea', { class: 'mono-in', placeholder: '0x…', spellcheck: 'false', rows: 3 });
+  const next = h('button', { class: 'pill', type: 'button', text: 'Continue' });
+  s0.body.append(ta, h('div', { class: 'btns' }, next));
+  root.append(s0.box);
+
+  (async () => {
+    let tokens; let infos;
+    for (;;) {
+      await waitClick(next);
+      try {
+        tokens = parseTokens(ta.value, old.kit.vault);
+        infos = await Promise.all(tokens.map((t) => tokenInfo(rpcUrl(), t, old.kit.vault)));
+        break;
+      } catch (e) { s0.status('bad', errText(e)); }
+    }
+    ta.disabled = true; next.disabled = true;
+    s0.box.classList.add('done');
+
+    const fresh = await newKeyAndKit(root, {
+      title: 'Generate the new vault key',
+      vaultFor: async (key) => {
+        const v = await predictVault(rpcUrl(), chain().factory, key.pubSeed, key.root);
+        if (await hasCode(rpcUrl(), v)) throw new Error('A vault already exists for this key. Reload and retry.');
+        return v;
+      },
+    });
+    const newVault = fresh.kit.vault;
+
+    const d = stepBox('DEPLOY', 'Deploy the new vault', `Address ${newVault}`);
+    const dep = h('button', { class: 'pill', type: 'button', text: 'Deploy new vault' });
+    d.body.append(h('div', { class: 'btns' }, dep));
+    root.append(d.box);
+    for (;;) {
+      await waitClick(dep);
+      dep.disabled = true;
+      try { await deployVault(newVault, fresh.key, d); break; } catch (e) { d.status('bad', errText(e)); dep.disabled = false; }
+    }
+    d.status('ok', 'New vault deployed and holds the new key.');
+
+    const eth = await getBalance(rpcUrl(), old.kit.vault);
+    const receipt = await runAction(root, {
+      kind: 3,
+      fields: { newVault, tokens },
+      rows: [
+        ['Move everything to', newVault],
+        [chain().currency, `${formatUnits(eth)} (all)`],
+        ['Tokens', infos.length ? infos.map((t, i) => `${formatUnits(t.balance, t.decimals)} ${t.symbol} (${tokens[i]})`).join(', ') : 'none'],
+      ],
+      extendKit: (k) => ({ ...k, migratedTo: newVault }),
+    });
+    if (!receipt) return;
+    old.retired = `Migrated to ${newVault}. This kit is retired.`;
+    emit();
+    const openNew = h('button', { class: 'pill', type: 'button', text: 'Open the new vault' });
+    root.append(h('div', { class: 'note ok', text: 'Migration confirmed. The old kit is retired.' }), h('div', { class: 'btns' }, openNew));
+    await waitClick(openNew);
+    state.session = fresh;
+    emit();
+    await ctx.refreshVault();
+    ctx.go('deposit');
+  })().catch((e) => root.append(h('div', { class: 'note bad', text: errText(e) })));
+}

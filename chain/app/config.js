@@ -1,0 +1,29 @@
+// Supported chains. The app is static, so the deployment addresses live here.
+// After a deploy, copy `factory` from chain/deployments/<chainId>.json into the entry below
+// (and keep the CSP connect-src in index.html equal to the `rpc` values here + mempool.space;
+// test/config.test.mjs checks both).
+export const CHAINS = {
+  46630: {
+    name: 'Robinhood Chain Testnet',
+    rpc: 'https://rpc.testnet.chain.robinhood.com',
+    explorer: 'https://explorer.testnet.chain.robinhood.com',
+    currency: 'ETH',
+    factory: null, // not deployed yet
+  },
+  84532: {
+    name: 'Base Sepolia',
+    rpc: 'https://sepolia.base.org',
+    explorer: 'https://sepolia.basescan.org',
+    currency: 'ETH',
+    factory: null, // not deployed yet
+  },
+  31337: {
+    name: 'Local (anvil)',
+    rpc: 'http://127.0.0.1:8545',
+    explorer: null,
+    currency: 'ETH',
+    factory: '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512', // deployments/31337.json
+  },
+};
+
+export const DEFAULT_CHAIN = 46630;
