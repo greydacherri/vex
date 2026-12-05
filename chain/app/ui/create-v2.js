@@ -50,7 +50,7 @@ export async function newV2Vault(parent, { what = 'vault' } = {}) {
       break;
     } catch (e) { s1.status('bad', errText(e)); gen.disabled = false; }
   }
-  s1.status('ok', `Keys ready. Main key ${shortHash(main.hash)}. The vault address will be ${vault} (computed locally and confirmed by the factory).`);
+  s1.status('ok', `Keys ready. Main key ${shortHash(main.hash)}. Vault address (not deployed yet): ${vault} (computed locally and confirmed by the factory). Do not deposit until the vault is created.`);
   s1.box.classList.add('done');
 
   const mainKit = freshMainKit(state.chainId, vault, mainSeed);
@@ -61,12 +61,12 @@ export async function newV2Vault(parent, { what = 'vault' } = {}) {
   });
   const r = await sealStep(parent, recKit, {
     title: 'Seal the recovery kit', label: 'Recovery kit password',
-    lead: 'Use a different password from the main kit. You need it only if the main key is lost or stolen.',
+    lead: 'Use a different password from the main kit. It replaces a lost main key; anyone with this kit and its password can take over the vault 48 hours after proposing unless the main key cancels, so guard it as carefully as the main kit.',
   });
   await saveMainKit(parent, mainKit, m.text, main.hash, { title: 'Download the MAIN kit (1 of 2)' });
   await saveRecoveryKit(parent, recKit, r.text, recKey, {
     title: 'Download the RECOVERY kit (2 of 2)',
-    lead: `Store it offline, separately from the main kit. With it you can replace a lost main key (48-hour delay, cancellable by the main key). Valid only on ${chain().name}.`,
+    lead: `Store it offline, separately from the main kit. With it you can replace a lost main key (48-hour delay, cancellable by the main key). Valid only on ${chain().name}. The vault is not created yet: do not deposit until it is.`,
   });
   return { vault, mainKit, main, mainPassword: m.password, mainText: m.text, recKit, recKey };
 }

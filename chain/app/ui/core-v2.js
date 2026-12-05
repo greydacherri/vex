@@ -17,7 +17,8 @@ export const ECDSA_NOTE = 'Guardians are ordinary wallets (ECDSA keys), not post
   + 'it takes effect only 48 hours later, and your main key can cancel it during that time. Choose people or devices you trust, '
   + 'and keep using your main key at least every few days so you would notice a proposal.';
 export const CLEARS_PENDING = 'This also cancels any pending recovery proposal and clears guardian approvals.';
-export const RECOVERY_SAVE_WARNING = 'Keep only the newest recovery kit file; an older copy can re-use a burned one-time key.';
+export const RECOVERY_SAVE_WARNING = 'Always open the newest recovery kit file and keep only that one. An older copy does not know about a leaf whose proposal reverted or was dropped; '
+  + 'signing again with that leaf, whose signature may already be public, can let an attacker forge a recovery proposal.';
 
 export const netV2 = () => ({ ...chain(), chainId: state.chainId });
 export const v2Ready = () => !!(chain().factoryV2 && chain().mlDsaVerifier && chain().verifier);

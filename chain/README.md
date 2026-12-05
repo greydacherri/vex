@@ -58,12 +58,15 @@ Then open the printed local address. The page sets a strict content security pol
 Experimental · not audited · testnet only.
 
 - **Main key: ML-DSA-65** (FIPS 204, the NIST post-quantum signature standard). It is designed to resist quantum attacks, which is not a guarantee. A signature is 3,309 bytes and a public key 1,952 bytes, so V2 actions cost far more gas than stage 1 (see Gas below). Before a vault can use a main key, the key is registered once in the on-chain ML-DSA verifier; that costs about 13.9M gas, once per key.
-- **Recovery key: hash-based** (the same WOTS+ Merkle signature as stage 1, 1,024 one-time leaves). Keep it **offline**. Each proposal uses **one leaf**, and a leaf is never reused. Every signature makes a newer recovery kit file: **keep only the newest recovery kit file** (older copies still hold leaves that are already used, and a stale copy can mislead you into signing with a leaf that is gone).
+- **Recovery key: hash-based** (the same WOTS+ Merkle signature as stage 1, 1,024 one-time leaves). Keep it **offline**. Each proposal uses **one leaf**, and a leaf is never reused. Every signature makes a newer recovery kit file: **always open the newest recovery kit file, and keep only that one** (back it up, and after each signature replace every backup copy with the new file). The real risk of an older copy: if a proposal was signed but reverted or was dropped, its signature may be public while the chain does not record the leaf as used; an older copy does not know the leaf was revealed and could sign a different proposal with it, and two signatures from one leaf can let an attacker forge a recovery proposal.
+- **The recovery kit is as powerful as the main kit.** Anyone with the recovery kit and its password can propose a new main key and take over the vault 48 hours later, unless the main key cancels in time. Store it offline and as carefully as the main kit.
+- **Recovery helps with a lost main key, not a stolen one.** It also helps if the main key leaked but nobody has used it yet. Whoever holds a stolen main key can empty the vault at once and cancel any recovery.
 - **Guardians are ordinary wallets** (normal ECDSA addresses). They are not post-quantum. Two of the three must approve a recovery.
 - **Every key change by recovery or guardians waits 48 hours**, and the main key can **cancel** it during that time.
 - **What cancels a pending recovery:** replacing the recovery key, replacing the guardians, or rotating the main key. **Migrate does not** cancel it (the app blocks Migrate while a recovery is pending).
 - **A signed action that never landed stays valid** until another action uses that nonce. Anyone who has the signature can still submit it.
 - **If the main key is lost,** the vault is only as safe as the weaker of the recovery key and the guardian pair: whoever controls either one can start a recovery, and after 48 hours without a cancel, take over.
+- **Never re-install an old main key.** Finalizing a recovery changes the main key but not the vault nonce. If a vault ever went back to an older main key, any action that key signed for the current nonce and never sent would become valid again.
 - **The vendored ML-DSA verifier is unaudited third-party code** (see Vendored code below). So is this project.
 - There is no admin, owner, proxy or upgrade function; the verifiers are fixed when a vault is created.
 
@@ -141,10 +144,12 @@ Real testnet costs can differ (for example L2 data fees).
 The ML-DSA-65 verifier library in `src/vendor/mldsa/` is **unaudited third-party code**: [https://github.com/skalenetwork/mldsa-solidity](https://github.com/skalenetwork/mldsa-solidity) at commit `088fee22dcacfc788fbf79bcc1b62daf4f26a5cf` (tag v1.0.0), licence MIT. This project wraps it in `MlDsa65Verifier` and has not audited it. The app signs with @noble/post-quantum 0.7.1 (MIT), @noble/curves 2.4.0 (MIT), @noble/hashes 2.4.0 (MIT), vendored under `app/vendor/`.
 <!-- proof:end -->
 
-## Security notes
+## Security notes (stage 1)
+
+These notes are for the stage-1 vault (one hash-based key). For a V2 vault (main key, recovery key, guardians) read "V2 in plain words" above; where they differ, that section applies.
 
 - Each leaf signs once. Signing twice with one leaf can leak the key, so the app tracks used leaves and the contract refuses a spent leaf. Never sign from two copies of the same key kit at once.
-- The key kit (the `qvault-kit-….txt` file the app saves, a sealed QK1 text, plus its password) is the only way to spend. Keep encrypted backups in more than one place. Lose it and the funds are stuck; there is no recovery.
+- (Stage 1) The key kit (the `qvault-kit-….txt` file the app saves, a sealed QK1 text, plus its password) is the only way to spend. Keep encrypted backups of the newest kit file in more than one place. Lose it and the funds are stuck: a stage-1 vault has no recovery. (A V2 vault has a recovery key; there, keep only the newest recovery kit file, backed up, and replace every backup after each signature.)
 - Every signature saves a newer kit file (its name ends in `-leaf<N>.txt`). Always open the kit file with the highest leaf number; keep older ones only as backups. The app reads the vault's used-leaf bitmap and never signs at or below the highest leaf the vault has used, and warns when an opened kit is older than that. Residual risk: if the newest kit revealed a leaf whose transaction never landed, and nothing landed after it, the chain cannot show that leaf; only that newest kit records it, so an older kit could sign it again.
 - A signed action that never landed stays executable by anyone until the vault nonce moves; to cancel it, perform any other action.
 - A vault address is valid only on the chain it was created for: the factory's CREATE2 salt is `keccak256(abi.encode(block.chainid, pubSeed, root))`, so the same key gives a different address on every chain even where the factory address is the same. Never use a kit on another network. The app computes the vault address itself (CREATE2 with the factory and verifier from `app/config.js` and the pinned `QVault` creation code) and refuses to continue if the RPC's `factory.predict` returns something else.

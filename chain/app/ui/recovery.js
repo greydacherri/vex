@@ -22,7 +22,11 @@ import {
 const seen = new Map();
 const seenKey = (kit, key) => `${kit.chainId}:${kit.vault.toLowerCase()}:${bytesToHex(key.root)}`;
 
-/** Pending-recovery status of `vault` with a Finalize button (enabled from eta on; anyone may press it). */
+/**
+ * Pending-recovery status of `vault` with a Finalize button (enabled from eta on; anyone may press it).
+ * finalizeRecovery does not move the vault nonce: if a vault ever returned to an older main key, that key's unsent
+ * signed actions at the current nonce would become valid again. Never re-install an old main key (README).
+ */
 export function finalizeBox(parent, vault) {
   const s = stepBox('STATUS', 'Recovery status', `Vault ${cs(vault)}`);
   const info = h('div');
