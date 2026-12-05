@@ -49,6 +49,19 @@ const ERRORS = {
   [sel('TooEarly()')]: () => 'TooEarly: the 48-hour recovery delay has not passed',
   [sel('NotGuardian()')]: () => 'NotGuardian: the sender is not a guardian of this vault',
   [sel('AlreadyApproved()')]: () => 'AlreadyApproved: this guardian already approved that key',
+  // VexV2 daily key, agents, sentinel
+  [sel('Frozen()')]: () => 'Frozen: the vault is frozen by its sentinel (spends refused until the main key signs Unfreeze)',
+  [sel('NotSentinel()')]: () => 'NotSentinel: the sender is not the vault\'s sentinel',
+  [sel('NotDailyKey()')]: () => 'NotDailyKey: the sender is not the vault\'s daily key',
+  [sel('NoLimit(address)')]: (d) => `NoLimit: the daily key has no limit for token 0x${d.slice(24, 64)}`,
+  [sel('OverLimit(uint256)')]: (d) => `OverLimit: over today's limit, ${BigInt('0x' + d.slice(0, 64))} left (base units)`,
+  [sel('BadPolicy()')]: () => 'BadPolicy: the policy or amount is not allowed',
+  [sel('BadRecipient()')]: () => 'BadRecipient: the recipient is the zero address or the vault itself',
+  [sel('NotAgent()')]: () => 'NotAgent: the address is not an agent of this vault',
+  [sel('AgentExpired()')]: () => 'AgentExpired: this agent has expired',
+  [sel('RecipientNotAllowed()')]: () => 'RecipientNotAllowed: the recipient is not on the agent\'s list',
+  [sel('WrongToken()')]: () => 'WrongToken: the agent may not spend this token',
+  [sel('TooManyAgents()')]: () => 'TooManyAgents: the vault already has 8 agents',
 };
 
 export function decodeRevert(data) {

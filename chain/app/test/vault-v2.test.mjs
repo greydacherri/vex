@@ -41,7 +41,7 @@ beforeEach(() => {
     guardians: [ALICE, '0x' + '22'.repeat(20), '0x' + '33'.repeat(20)], guardianEpoch: 5n,
     pending: { h: ZERO32, eta: 0n, source: 0 },
     registered: new Set([MAIN_HASH, NEXT_HASH].map((h) => h.toLowerCase())),
-    lieDigest: false,
+    lieDigest: false, frozen: false,
     estimate: 13_900_000n, estimates: [],
   };
 });
@@ -58,6 +58,7 @@ function vaultCall(data) {
     [sel('recoveryNonce()')]: () => w(S.recoveryNonce),
     [sel('guardianEpoch()')]: () => w(S.guardianEpoch),
     [sel('mlDsaVerifier()')]: () => w(BigInt(ML)),
+    [sel('frozen()')]: () => w(S.frozen ? 1 : 0),
     [sel('recUsedBitmap(uint256)')]: () => w(S.bitmap[Number(BigInt(arg(0)))] ?? 0n),
     [sel('guardians(uint256)')]: () => w(BigInt(S.guardians[Number(BigInt(arg(0)))])),
     [sel('pending()')]: () => S.pending.h + w(S.pending.eta).slice(2) + w(S.pending.source).slice(2),
@@ -179,6 +180,16 @@ test('prepareActionV2 refuses Migrate while a recovery proposal is pending; othe
     (e) => e instanceof RecoveryPendingError && /Cancel/.test(e.message),
   );
   await assert.doesNotReject(prepareActionV2({ url: URL_, chainId: CHAIN, kit: mainKit, kind: 6, fields: {} }));
+});
+
+test('prepareActionV2 refuses transfers and Migrate while the vault is frozen; other kinds still sign', async () => {
+  S.frozen = true;
+  for (const [kind, fields] of [[0, { to: ALICE, amount: 1n }], [1, { token: ALICE, to: ALICE, amount: 1n }], [3, { newVault: ALICE, tokens: [] }]]) {
+    await assert.rejects(prepareActionV2({ url: URL_, chainId: CHAIN, kit: mainKit, kind, fields }), (e) => e.name === 'PolicyError' && e.code === 'Frozen');
+  }
+  await assert.doesNotReject(prepareActionV2({ url: URL_, chainId: CHAIN, kit: mainKit, kind: 6, fields: {} }));
+  S.frozen = false;
+  await assert.doesNotReject(prepareActionV2({ url: URL_, chainId: CHAIN, kit: mainKit, kind: 0, fields: { to: ALICE, amount: 1n } }));
 });
 
 test('prepareActionV2 refuses: not the main key, digest mismatch, rotation to an unregistered key, wrong kit role', async () => {

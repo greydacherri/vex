@@ -10,7 +10,9 @@
 //  - recovery leaves follow the stage-1 rules over the recovery bitmap of the current recovery epoch; the caller must
 //    seal and save `kitAfter` BEFORE the calldata leaves the page (the leaf is burned from then on, even if the
 //    proposal reverts);
-//  - Migrate is refused while a recovery proposal is pending (the contract allows it; the app does not).
+//  - Migrate is refused while a recovery proposal is pending (the contract allows it; the app does not);
+//  - transfers and Migrate are refused while the vault is frozen, and the role setters (kinds 7-11) are checked
+//    against the roles at the same block (roles-v2.js checkMainKeyPolicy) before anything is signed.
 import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 import { rpc } from './rpc.js';
 import { encodeParamsV2, encodeExecuteV2, actionDigestV2, recoveryDigest, encodeProposeRecovery, encodeRegister, KIND_V2 } from './abi.js';
@@ -20,6 +22,7 @@ import {
 import { keygen, sign as mlSign, verify as mlVerify, keyHash } from './mldsa.js';
 import { computeVaultAddressV2 } from './create2.js';
 import { call, DigestMismatchError, KeyMismatchError, VaultAddressMismatchError } from './vault.js';
+import { readRolesV2, readFrozen, checkMainKeyPolicy } from './roles-v2.js';
 
 const enc = new TextEncoder();
 const sel = (sig) => bytesToHex(keccak_256(enc.encode(sig)).slice(0, 4));
@@ -188,7 +191,9 @@ async function checkNewMainKey(url, st, h) {
  */
 export async function prepareActionV2({ url, chainId, kit, kind, fields }) {
   validateKit(kit, { chainId, version: 2, role: 'main' });
-  const params = encodeParamsV2(kind, fields);
+  const roleKind = kind >= KIND_V2.SetDailyKey && kind <= KIND_V2.Unfreeze;
+  // Role setters are encoded after checkMainKeyPolicy, so e.g. 9 recipients get its message, not the encoder's.
+  let params = roleKind ? null : encodeParamsV2(kind, fields);
   const st = await readVaultV2(url, kit.vault);
   const key = mainKeyFromKit(kit);
   if (key.hash !== st.mainKeyHash) {
@@ -199,6 +204,12 @@ export async function prepareActionV2({ url, chainId, kit, kind, fields }) {
   }
   if (kind === KIND_V2.RotateMain) await checkNewMainKey(url, st, fields.newMainKeyHash);
   if (kind === KIND_V2.SetGuardians) checkGuardians(fields.guardians);
+  if (kind === KIND_V2.TransferETH || kind === KIND_V2.TransferERC20 || kind === KIND_V2.Migrate) {
+    checkMainKeyPolicy(kind, fields, { vault: kit.vault, roles: { frozen: await readFrozen(url, kit.vault, st.block) } });
+  } else if (roleKind) {
+    checkMainKeyPolicy(kind, fields, { vault: kit.vault, roles: await readRolesV2(url, kit.vault, { block: st.block }) });
+    params = encodeParamsV2(kind, fields);
+  }
 
   const local = actionDigestV2({ chainId, vault: kit.vault, nonce: st.nonce, kind, params });
   const digestHex = bytesToHex(local);
