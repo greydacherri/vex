@@ -25,7 +25,7 @@ export function renderDocs(root) {
       ...row('Verifier', n.verifier), ...row('Verifier code hash', n.verifierCodeHash),
       ...row('Built from commit', n.commit))));
   }
-  const gas = stepBox('GAS', 'Gas per action', 'Each action is measured in its own cold-state test (test/Gas.t.sol) on a local EVM. Execution gas is a gasleft() delta and excludes the 21,000 base cost and calldata. Approx. full transaction gas adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte). Real testnet costs can differ (for example L2 data fees).');
+  const gas = stepBox('GAS', 'Gas per action', 'Each action is measured in its own cold-state test (test/Gas.t.sol) on a local EVM; setup state is committed first. Execution gas is a gasleft() delta and excludes the 21,000 base cost and calldata. Approx. full transaction gas adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte). Real testnet costs can differ (for example L2 data fees).');
   const dl = h('dl', {}, ...PROOF.gas.flatMap((g) => row(g.label, `${fmt(g.exec)} execution, ${fmt(g.tx)} approx. full transaction`)), ...row('Verifier verify alone (median)', fmt(PROOF.verifierVerifyMedian)));
   gas.body.append(h('div', { class: 'confirm' }, dl));
   const dc = h('dl', {}, ...Object.entries(PROOF.deployCost).flatMap(([k, v]) => row(`${k} deployment`, `${fmt(v.cost)} gas, ${fmt(v.size)} bytes`)));

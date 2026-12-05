@@ -31,23 +31,23 @@ export const PROOF = {
     },
     {
       "label": "execute TransferETH",
-      "exec": "265768",
-      "tx": "327352"
+      "exec": "267862",
+      "tx": "329446"
     },
     {
       "label": "execute TransferERC20",
-      "exec": "275961",
-      "tx": "337889"
+      "exec": "273681",
+      "tx": "335585"
     },
     {
       "label": "execute RotateKey",
-      "exec": "292791",
-      "tx": "355071"
+      "exec": "294885",
+      "tx": "357165"
     },
     {
       "label": "execute Migrate (ETH + 1 token)",
-      "exec": "288847",
-      "tx": "351095"
+      "exec": "288718",
+      "tx": "350918"
     }
   ],
   "verifierVerifyMedian": "107546",

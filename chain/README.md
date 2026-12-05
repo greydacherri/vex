@@ -13,7 +13,7 @@ Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532).
 - `app/`: the static web app (no build step, no server, no analytics). Tests in `app/test/`, end-to-end flow in `app/e2e/flow.mjs`.
 - `script/`: `Deploy.s.sol` and the owner's deploy steps in `script/README.md`.
 - `deployments/<chainId>.json`: addresses and code hashes written by the deploy script.
-- `gas/`: committed gas output (`actions.txt`, `vault.txt`, `verifier.txt`).
+- `gas/`: committed gas output (`actions/*.txt`, `vault.txt`, `verifier.txt`).
 - `scripts/`: `make-vectors.mjs` (test vectors) and `render-proof.mjs` (see Proof below).
 
 ## Run the tests
@@ -80,13 +80,13 @@ Built from commit `1a07249`. Anvil deploys from the default dev account are dete
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
 | Factory `create` (new vault) | 1,055,279 | 1,077,367 |
-| `execute` TransferETH | 265,768 | 327,352 |
-| `execute` TransferERC20 | 275,961 | 337,889 |
-| `execute` RotateKey | 292,791 | 355,071 |
-| `execute` Migrate (ETH + 1 token) | 288,847 | 351,095 |
+| `execute` TransferETH | 267,862 | 329,446 |
+| `execute` TransferERC20 | 273,681 | 335,585 |
+| `execute` RotateKey | 294,885 | 357,165 |
+| `execute` Migrate (ETH + 1 token) | 288,718 | 350,918 |
 | Verifier `verify` alone (median, `gas/verifier.txt`) | 107,546 | n/a |
 
-Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*.txt`), so every figure starts from cold state on a local EVM. **Execution gas** is a `gasleft()` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an `execute` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
+Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*.txt`), so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). **Execution gas** is a `gasleft()` delta around the call: it excludes the 21,000 base transaction cost and the calldata cost (an `execute` signature is about 2.5 KB). **Approx. full transaction gas** adds 21,000 plus calldata gas (4 per zero byte, 16 per non-zero byte) of the actual call data; it ignores access lists and refunds. Contract deployment cost and size come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
 
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|

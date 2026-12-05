@@ -8,8 +8,13 @@ import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
-/// @notice Measures gas per action kind and factory create. Each action is its own test function, so each runs as
-/// its own transaction with cold access lists (no warm state shared between kinds).
+/// @notice Measures gas per action kind and factory create. Each action is its own test function.
+///
+/// Cold state: everything that changes state (token mint, destination vault, key tree) is created in setUp, which
+/// is committed before the test body runs, and the test body only reads (digest, signing) before the measured call.
+/// test_callsFromTestStartCold proves that, in forge tests, an earlier call from the test body does not warm
+/// accounts or slots for a later call, so the measured call pays cold access like the first call of a transaction.
+/// (Warmth inside the measured call, for example the verifier called twice, is real and is included.)
 ///
 /// For every action two figures are written to gas/actions/<name>.txt, one `name value` per line:
 ///   <name>_exec  gasleft() delta around the call: execution gas only. Excludes the 21,000 base cost and calldata.
@@ -22,7 +27,10 @@ contract GasTest is Test {
 
     QVaultFactory factory;
     SparseWotsTree tree;
+    SparseWotsTree nextTree;
     QVault vault;
+    MockERC20 token;
+    address newVault;
     address alice = address(0xA11CE);
 
     function setUp() public {
@@ -30,8 +38,12 @@ contract GasTest is Test {
         factory = new QVaultFactory(new WotsMerkleVerifier());
         uint32[] memory leaves = new uint32[](1);
         tree = new SparseWotsTree(SEED, leaves);
+        nextTree = new SparseWotsTree(SEED2, leaves);
         vault = QVault(payable(factory.create(tree.pubSeed(), tree.root())));
         vm.deal(address(vault), 10 ether);
+        token = new MockERC20();
+        token.mint(address(vault), 100e18);
+        newVault = factory.create(keccak256("new ps"), keccak256("new root"));
     }
 
     function _calldataGas(bytes memory data) internal pure returns (uint256 g) {
@@ -47,12 +59,26 @@ contract GasTest is Test {
         vm.writeFile(string.concat("./gas/actions/", name, ".txt"), out);
     }
 
-    function _run(QVault v, SparseWotsTree t, string memory name, uint8 kind, bytes memory params) internal {
-        bytes memory sig = t.signLeaf(0, v.digest(kind, params));
+    function _run(string memory name, uint8 kind, bytes memory params) internal returns (uint256 g) {
+        bytes memory sig = tree.signLeaf(0, vault.digest(kind, params));
         bytes memory cd = abi.encodeCall(QVault.execute, (kind, params, sig));
+        g = gasleft();
+        vault.execute(kind, params, sig);
+        g = g - gasleft();
+        _record(name, g, cd);
+    }
+
+    /// @dev Sanity check on the method: two consecutive calls from the test body cost the same (within a few gas of measurement noise), and both include
+    /// the cold account (2,600) and cold slot (2,100) access, so nothing is carried over from earlier calls.
+    function test_callsFromTestStartCold() public view {
         uint256 g = gasleft();
-        v.execute(kind, params, sig);
-        _record(name, g - gasleft(), cd);
+        vault.nonce();
+        uint256 first = g - gasleft();
+        g = gasleft();
+        vault.nonce();
+        uint256 second = g - gasleft();
+        assertApproxEqAbs(first, second, 50, "second call must not be cheaper (would mean warm state carried over)");
+        assertGe(first, 2600 + 2100, "call must include cold account and cold slot access");
     }
 
     function test_gasFactoryCreate() public {
@@ -65,27 +91,36 @@ contract GasTest is Test {
     }
 
     function test_gasTransferETH() public {
-        _run(vault, tree, "execute_TransferETH", 0, abi.encode(alice, 1 ether));
+        _run("execute_TransferETH", 0, abi.encode(alice, 1 ether));
     }
 
     function test_gasTransferERC20() public {
-        MockERC20 token = new MockERC20();
-        token.mint(address(vault), 100e18);
-        _run(vault, tree, "execute_TransferERC20", 1, abi.encode(address(token), alice, 1e18));
+        _run("execute_TransferERC20", 1, abi.encode(address(token), alice, 1e18));
     }
 
     function test_gasRotateKey() public {
-        uint32[] memory one = new uint32[](1);
-        SparseWotsTree next = new SparseWotsTree(SEED2, one);
-        _run(vault, tree, "execute_RotateKey", 2, abi.encode(next.pubSeed(), next.root()));
+        _run("execute_RotateKey", 2, abi.encode(nextTree.pubSeed(), nextTree.root()));
     }
 
     function test_gasMigrate() public {
-        MockERC20 token = new MockERC20();
-        token.mint(address(vault), 100e18);
-        address newVault = factory.create(keccak256("new ps"), keccak256("new root"));
         address[] memory tokens = new address[](1);
         tokens[0] = address(token);
-        _run(vault, tree, "execute_Migrate_ETH_and_1_token", 3, abi.encode(newVault, tokens));
+        _run("execute_Migrate_ETH_and_1_token", 3, abi.encode(newVault, tokens));
+    }
+
+    /// @dev Both transfer kinds start cold; the token path touches a second contract, so it must cost more.
+    function test_erc20CostsMoreThanEth() public {
+        uint256 snap = vm.snapshotState();
+        uint256 eth = _runNoRecord(0, abi.encode(alice, 1 ether));
+        vm.revertToState(snap);
+        uint256 erc = _runNoRecord(1, abi.encode(address(token), alice, 1e18));
+        assertGt(erc, eth);
+    }
+
+    function _runNoRecord(uint8 kind, bytes memory params) internal returns (uint256 g) {
+        bytes memory sig = tree.signLeaf(0, vault.digest(kind, params));
+        g = gasleft();
+        vault.execute(kind, params, sig);
+        g = g - gasleft();
     }
 }
