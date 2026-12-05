@@ -119,7 +119,7 @@ async function openV2(kit, text, password, s, root, notDeployed) {
   if (state.chainId !== chainId) throw new Error('Network changed while opening.');
   const st = await readVaultV2(rpcUrl(), kit.vault);
   if (sess.main.hash !== st.mainKeyHash) {
-    sess.retired = `This main kit (key ${shortHash(sess.main.hash)}) is not the vault's current main key (${shortHash(st.mainKeyHash)}): it was rotated or replaced by a recovery. It can no longer sign. Open the newest main kit.`;
+    sess.retired = `This main kit (key ${shortHash(sess.main.hash)}) is not the vault's current main key (${shortHash(st.mainKeyHash)}): it was rotated or replaced by a recovery, or the change that would install it never completed. It can no longer sign. Open the newest main kit.`;
   }
   state.session = sess;
   emit();

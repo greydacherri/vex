@@ -7,7 +7,7 @@ import { keygen, keyHash } from '../lib/mldsa.js';
 import { encodeFinalizeRecovery } from '../lib/abi.js';
 import { simulate } from '../lib/vault.js';
 import { readVaultV2, prepareRecovery } from '../lib/vault-v2.js';
-import { shortHash, sourceLabel, isOlderRecoveryCopy } from '../lib/v2view.js';
+import { shortHash, sourceLabel, isOlderRecoveryCopy, guardiansEnabled } from '../lib/v2view.js';
 import { parseAddress } from '../lib/units.js';
 import {
   state, h, chain, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker, waitClick, saveKitStep, ensureAccount,
@@ -158,6 +158,9 @@ async function recoverFlow(root, kitBox, ui, bar) {
   }
   kit = p.kitAfter;
   const recText = await sealKit(kit, password);
+  if (JSON.stringify(await openKit(recText, password)) !== JSON.stringify(kit)) {
+    throw new Error('The re-sealed recovery kit did not open to the same content. Nothing was sent; start again with the same kit file.');
+  }
   c.status('ok', `Signed with recovery leaf ${p.leaf}${p.retry ? ' (re-send of the same proposal)' : ''}; signature verified locally.`);
   root.append(h('div', { class: 'note bad', text: RECOVERY_SAVE_WARNING }));
   await saveKitStep(root, {
@@ -192,6 +195,58 @@ async function recoverFlow(root, kitBox, ui, bar) {
   finalizeBox(root, cs(kit.vault));
 }
 
+/**
+ * Lost both the main kit and the recovery kit: make a new main key for guardian recovery. Order: vault check ->
+ * fresh main seed -> seal + download the NEW main kit -> register (skipped if registered) -> show the hash to hand
+ * to two guardians. Nothing is proposed from here: guardians approve on the Guardian tab.
+ */
+async function guardianKeyFlow(root, vaultIn, box) {
+  const vault = parseAddress(vaultIn.value, 'Vault address');
+  if ((await vaultVersion(vault)) !== 2) throw new Error(`No V2 vault at ${vault} on ${chain().name}.`);
+  const st = await readVaultV2(rpcUrl(), vault);
+  if (!guardiansEnabled(st.guardians)) throw new Error('This vault has no guardians. Only the recovery kit can recover it.');
+  vaultIn.disabled = true;
+  box.status('ok', `V2 vault with guardians: ${st.guardians.map(cs).join(', ')}.`);
+  if (st.pending.eta !== 0n) {
+    root.append(h('div', { class: 'note warn', text: `A recovery proposal (${sourceLabel(st.pending.source)}, key ${shortHash(st.pending.newMainKeyHash)}) is already pending.` }));
+    finalizeBox(root, vault);
+    return;
+  }
+  const g = stepBox('NEW MAIN KEY', 'Generate a new main key', 'A fresh random ML-DSA-65 key for this vault. Your guardians will approve exactly this key.');
+  const gen = h('button', { class: 'pill', type: 'button', text: 'Generate main key' });
+  g.body.append(h('div', { class: 'btns' }, gen));
+  root.append(g.box);
+  await waitClick(gen);
+  gen.disabled = true;
+  const seed = newSeed();
+  const kp = keygen(seed);
+  const hash = keyHash(kp.pk);
+  g.status('ok', `New main key ${shortHash(hash)}.`);
+  g.box.classList.add('done');
+  const mainKit = freshMainKit(state.chainId, vault, seed);
+  const sealed = await sealStep(root, mainKit, { title: 'Seal the new main kit', label: 'New main kit password' });
+  await saveMainKit(root, mainKit, sealed.text, hash, {
+    title: 'Download the NEW main kit first', tag: '-new',
+    lead: 'Nothing is sent until it is saved. Once the guardian recovery finalizes, only this kit can spend.',
+  });
+  await registerStep(root, kp.pk, hash);
+
+  const out = stepBox('HAND OVER', 'Send this key hash to two of your guardians');
+  const copy = h('button', { class: 'pill ghost sm', type: 'button', text: 'Copy key hash' });
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(hash); out.status('ok', 'Copied. Check the first and last characters after pasting.'); } catch (e) { out.status('bad', errText(e)); }
+  });
+  out.body.append(h('p', { class: 'mono', text: hash }), h('div', { class: 'btns' }, copy),
+    h('ol', {},
+      h('li', { text: `Send this hash and the vault address (${vault}) to two of your guardians, through a channel they can trust is you.` }),
+      h('li', { text: 'Each of them opens the Guardian tab, connects their guardian wallet and approves this hash.' }),
+      h('li', { text: 'The second approval starts a 48-hour delay. Your old main key can still cancel during that time.' }),
+      h('li', { text: 'After 48 hours anyone can press Finalize below (or under "Check or finalize" above). Then open the vault with the new main kit.' })));
+  out.box.classList.add('hot');
+  root.append(out.box);
+  finalizeBox(root, vault);
+}
+
 export function renderRecovery(root) {
   root.append(h('h2', { text: 'Recovery' }), h('div', { class: 'note warn', text: `QVAULT V2 is ${LABEL}.` }),
     h('p', { class: 'lead', text: 'Lost your main key? Your recovery kit can propose a new main key. It takes effect 48 hours after the proposal; the current main key can cancel it during that time. After 48 hours anyone can finalize it.' }));
@@ -213,6 +268,19 @@ export function renderRecovery(root) {
     } catch (e) { f.status('bad', errText(e)); }
   });
 
+  const gd = stepBox('GUARDIANS', 'Lost your keys? Recover with guardians',
+    'No recovery kit? If the vault has guardians, make a new main key here and ask two guardians to approve it. Guardians are ordinary wallets (not post-quantum).');
+  const gVault = h('input', { type: 'text', class: 'mono-in', placeholder: '0x… vault address', spellcheck: 'false', autocomplete: 'off' });
+  if (state.session) gVault.value = cs(state.session.kit.vault);
+  const gGo = h('button', { class: 'pill ghost', type: 'button', text: 'Start guardian recovery' });
+  gd.body.append(h('label', { text: 'Vault address' }), gVault, h('div', { class: 'btns' }, gGo));
+  const gFlow = h('div');
+  gGo.addEventListener('click', async () => {
+    gGo.disabled = true;
+    gFlow.replaceChildren();
+    try { await guardianKeyFlow(gFlow, gVault, gd); } catch (e) { gd.status('bad', errText(e)); gGo.disabled = false; gVault.disabled = false; }
+  });
+
   const k = stepBox('RECOVER', 'Recover with the recovery kit', 'The kit is decrypted only in this page.');
   const ui = kitInput(k, 'Recovery kit');
   const bar = progressBar();
@@ -221,7 +289,7 @@ export function renderRecovery(root) {
   k.body.append(bar.el, h('div', { class: 'btns' }, go));
   root.append(k.box);
   const flow = h('div');
-  root.append(flow);
+  root.append(flow, gd.box, gFlow);
   go.addEventListener('click', async () => {
     go.disabled = true;
     flow.replaceChildren();

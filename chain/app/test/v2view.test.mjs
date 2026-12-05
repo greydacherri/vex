@@ -101,3 +101,13 @@ test('isOlderRecoveryCopy flags a kit missing a leaf this page already saw revea
   assert.equal(isOlderRecoveryCopy(r, [0]), true);
   assert.equal(isOlderRecoveryCopy(r1, [0]), false);
 });
+
+test('mainKeyReplaced: warns once the on-chain main key differs from the session key', async () => {
+  const { mainKeyReplaced, KEY_REPLACED } = await import('../lib/v2view.js');
+  const a = '0x' + 'ab'.repeat(32);
+  const b = '0x' + 'cd'.repeat(32);
+  assert.equal(mainKeyReplaced(a, a.toUpperCase().replace('0X', '0x')), null);
+  assert.equal(mainKeyReplaced(a, b), KEY_REPLACED);
+  assert.match(KEY_REPLACED, /no longer controls it/);
+  assert.equal(mainKeyReplaced(a, undefined), null);
+});

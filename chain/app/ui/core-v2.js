@@ -175,6 +175,7 @@ export async function runActionV2(parent, { kind, fields, rows, beforeSend }) {
       if (!parent.isConnected || state.session !== sess) {
         throw new Error('This vault is no longer the open one (closed, reopened or replaced). Not sending.');
       }
+      if (sess.retired) throw new Error(`${sess.retired} Not sending.`);
       if (beforeSend) { b.status('info', 'Re-checking the vault…'); await beforeSend(); }
       const from = await ensureAccount();
       const tx = { to: sess.kit.vault, data: p.calldata };

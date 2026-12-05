@@ -117,3 +117,12 @@ export function isOlderRecoveryCopy(kit, seenRevealed) {
   if (!seenRevealed) return false;
   return seenRevealed.some((l) => !kit.revealed.includes(l));
 }
+
+export const KEY_REPLACED = 'This vault\'s main key was replaced on-chain. Your kit no longer controls it. '
+  + 'If you did not do this (rotation in another tab or a finalized recovery), your recovery key or guardians may be compromised.';
+
+/** Null while the session's main key is the vault's main key; otherwise the warning to show (comparison ignores case). */
+export function mainKeyReplaced(sessionHash, onchainHash) {
+  if (!sessionHash || !onchainHash) return null;
+  return String(sessionHash).toLowerCase() === String(onchainHash).toLowerCase() ? null : KEY_REPLACED;
+}

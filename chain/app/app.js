@@ -17,7 +17,7 @@ import { renderSettings, renderCancel } from './ui/settings.js';
 import { renderRecovery } from './ui/recovery.js';
 import { renderGuardian } from './ui/guardian.js';
 import { renderMigrateV2 } from './ui/migrate-v2.js';
-import { shortHash, sourceLabel, guardiansEnabled } from './lib/v2view.js';
+import { shortHash, sourceLabel, guardiansEnabled, mainKeyReplaced } from './lib/v2view.js';
 
 const SCREENS = {
   create: renderCreate, open: renderOpen, deposit: renderDeposit,
@@ -37,7 +37,14 @@ export async function refreshVault() {
   if (!s) return;
   if (isV2(s)) { // V2: re-read everything, including any pending recovery (shown in the banner)
     const info = await readV2Info(s.kit.vault);
-    if (state.session === s) { s.info = info; emit(); }
+    if (state.session !== s) return;
+    s.info = info;
+    // Rotated in another tab, or a recovery finalized: this kit can no longer sign. Main-key actions check s.retired.
+    const replaced = mainKeyReplaced(s.main.hash, info.mainKeyHash);
+    const newly = replaced && !s.retired;
+    if (newly) s.retired = replaced;
+    emit();
+    if (newly) route(true); // re-render the current screen without its main-key actions
     return;
   }
   const url = rpcUrl();
@@ -107,6 +114,15 @@ function renderVaultbarV2(bar, s) {
 function renderBanner() {
   const el = $('recbanner');
   const s = state.session;
+  if (isV2(s) && s.info && mainKeyReplaced(s.main.hash, s.info.mainKeyHash)) {
+    el.hidden = false;
+    el.replaceChildren(h('h3', { text: 'Main key replaced' }),
+      h('p', { text: mainKeyReplaced(s.main.hash, s.info.mainKeyHash) }),
+      h('dl', {}, h('dt', { text: 'Vault main key now' }), h('dd', { class: 'mono', text: s.info.mainKeyHash }),
+        h('dt', { text: 'Your kit key' }), h('dd', { class: 'mono', text: s.main.hash })),
+      h('p', { text: 'Main-key actions are disabled for this kit. Open the kit of the current main key, or close this vault.' }));
+    return;
+  }
   const st = isV2(s) ? pendingStatus(s.info) : { pending: false };
   el.hidden = !st.pending;
   if (!st.pending) { el.replaceChildren(); return; }

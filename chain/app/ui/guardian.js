@@ -23,7 +23,7 @@ async function inspect(vault, hash, account) {
   else if (idx < 0) refuse.push(`The connected wallet ${cs(account)} is not one of this vault's guardians.`);
   if (st.pending.eta !== 0n) refuse.push('A recovery proposal is already pending; approvals are refused until it is cancelled or finalized.');
   if (idx >= 0 && sum.approved[idx]) refuse.push('You already approved this key in the current round.');
-  if (!registered) refuse.push('This key is not registered in the ML-DSA verifier yet. Ask the vault owner to register it first (the Recovery tab does it).');
+  if (!registered) refuse.push('This key is not registered in the ML-DSA verifier yet. The vault owner makes and registers it on the Recovery tab under "Lost your keys? Recover with guardians", then sends you its hash.');
   if (hash === st.mainKeyHash) refuse.push('That key is already the vault\'s main key.');
   return { st, info, idx, sum, refuse };
 }
