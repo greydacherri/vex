@@ -1,2 +1,2 @@
-v2_AgentSpend_ERC20_exec 71952
-v2_AgentSpend_ERC20_tx 93532
+v2_AgentSpend_ERC20_exec 72330
+v2_AgentSpend_ERC20_tx 93910

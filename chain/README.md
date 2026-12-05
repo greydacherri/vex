@@ -74,13 +74,14 @@ Experimental · not audited · testnet only.
 
 ## Stage 3 roles in plain words
 
-Experimental · not audited · testnet only. These roles exist only in `VexV2` (made by `VexFactoryV2`). The daily key, the agent keys and the sentinel are **ordinary wallets (normal ECDSA addresses), not post-quantum**. Their power is capped by limits the main key sets, and the main key can revoke or replace each of them. Limits are counted per token and per UTC day; there is no price oracle, so a limit is an amount of that token (ETH or a listed ERC-20), never a dollar value.
+Experimental · not audited · testnet only. These roles exist only in `VexV2` (made by `VexFactoryV2`). The daily key, the agent keys and the sentinel are **ordinary wallets (normal ECDSA addresses), not post-quantum**. Their power is capped by limits the main key sets, and the main key can revoke or replace each of them. Limits are counted per token and per UTC day; there is no price oracle, so a limit is an amount of that token (ETH or an ERC-20), never a dollar value.
 
 - **Daily key (optional, off by default).** An ordinary wallet that may spend, by itself, up to a per-token limit each UTC day. If it is stolen, the thief can spend up to that limit every day until the main key revokes it. Switching to a new daily-key address starts a fresh daily count for the new address.
 - **Agent keys (up to 8).** Each is an ordinary wallet limited to one token, up to 8 allowed recipients, a per-UTC-day limit and an expiry time. If one is stolen, the thief can spend up to its limit per day, only to those recipients, until it expires or the main key revokes it. Limits are per token: setting an agent to another token gives it that token's own limit and count, and that change is signed by the main key.
-- **Sentinel.** An ordinary wallet that can only freeze. Freezing stops every outgoing transfer: main-key transfers, Migrate, the daily key and the agents. It does not stop recovery or guardian proposals, approvals or finalizing a recovery, nor settings changes by the main key. Only the main key unfreezes (after a finished recovery the new main key can sign Unfreeze). If a sentinel is stolen, the thief can freeze the vault but can never move funds. The main key can replace or disable the sentinel even while frozen.
+- **Sentinel.** An ordinary wallet that can only freeze. Freezing stops every outgoing transfer: main-key transfers, Migrate, the daily key and the agents. It does not stop recovery or guardian proposals, approvals or finalizing a recovery, nor settings changes by the main key. Only the main key unfreezes (after a finished recovery the new main key can sign Unfreeze). If a sentinel is stolen, the thief can freeze the vault but can never move funds; it can also freeze again after every Unfreeze until it is replaced. The main key can replace or disable the sentinel even while frozen: when the sentinel itself is suspect, replace or disable it (SetSentinel) before Unfreeze. Freezing does not help against a stolen main key, which can sign Unfreeze; it is for a stolen daily-key or agent wallet.
+- **A new main key keeps the roles.** `finalizeRecovery` and `RotateMain` do not change the daily key, agents, sentinel or `frozen`; the new main key should review them first (the app shows the roles in the vault bar and in Settings).
 - **The app is stricter than the contract** in a few places: it asks for an agent expiry at least 5 minutes ahead, it refuses to spend near an agent's expiry, and it refuses tokens whose decimals it cannot read.
-- Residual risk: a stolen daily key or agent key can still spend up to its limit before you notice and revoke it, so keep limits small. A stolen sentinel can freeze the vault, which the main key can clear.
+- Residual risk: a stolen daily key or agent key can still spend up to its limit before you notice and revoke it, so keep limits small. A stolen sentinel can freeze the vault, and freeze it again after every Unfreeze until it is replaced: replace or disable the sentinel (SetSentinel) before Unfreeze when the sentinel itself is suspect.
 
 ## Proof
 
@@ -128,7 +129,7 @@ Built from commit `b954f99`. Anvil deploys from the default dev account are dete
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
 | ML-DSA `register` (once per main key) | 13,867,640 | 13,920,144 |
-| Factory V2 `create` (new vault) | 3,554,455 | 3,577,511 |
+| `VexFactoryV2` `create` (new vault) | 3,554,655 | 3,577,711 |
 | `execute` TransferETH | 3,740,862 | 3,847,054 |
 | `execute` TransferERC20 | 3,737,843 | 3,844,139 |
 | `execute` RotateMain | 3,743,971 | 3,850,407 |
@@ -137,20 +138,25 @@ Built from commit `b954f99`. Anvil deploys from the default dev account are dete
 | `execute` SetGuardians | 3,743,593 | 3,849,877 |
 | `execute` CancelRecovery (one pending) | 3,738,797 | 3,844,649 |
 | `proposeRecovery` (recovery key) | 212,568 | 273,904 |
+| `approveRecovery` (first guardian) | 46,380 | 67,956 |
+| `approveRecovery` (second guardian, starts the wait) | 73,351 | 94,927 |
+| `finalizeRecovery` (after 48 h) | 52,378 | 73,442 |
+
+**Stage 3 (roles)**
+
+| Action | Execution gas | Approx. full transaction gas |
+|---|---|---|
 | `execute` SetDailyKey (replace a key, 8 tokens) | 3,990,233 | 4,099,661 |
 | `execute` SetAgent (replace an agent, 8 recipients) | 3,743,398 | 3,851,378 |
 | `execute` RevokeAgent | 3,724,553 | 3,830,533 |
 | `execute` SetSentinel | 3,727,956 | 3,833,900 |
 | `execute` Unfreeze | 3,694,595 | 3,800,495 |
 | `freeze` (sentinel) | 9,152 | 30,216 |
-| `dailySpend` ETH (daily key) | 68,744 | 90,300 |
-| `dailySpend` ERC-20 (daily key) | 67,291 | 88,871 |
-| `agentSpend` ERC-20 (agent) | 71,952 | 93,532 |
-| `approveRecovery` (first guardian) | 46,380 | 67,956 |
-| `approveRecovery` (second guardian, starts the wait) | 73,351 | 94,927 |
-| `finalizeRecovery` (after 48 h) | 52,378 | 73,442 |
+| `dailySpend` ETH (daily key) | 69,119 | 90,675 |
+| `dailySpend` ERC-20 (daily key) | 67,666 | 89,246 |
+| `agentSpend` ERC-20 (agent) | 72,330 | 93,910 |
 
-Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*.txt`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of `VexV2` and `VexFactoryV2` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 `execute` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
+Each action is measured in its own test (`test/Gas.t.sol`, output `gas/actions/*.txt`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 and stage-3 figures are measured on the canonical default-profile build of `VexV2` and `VexFactoryV2` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 `execute` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from `forge test --gas-report` (`gas/vault.txt`, `gas/verifier.txt`):
 
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|

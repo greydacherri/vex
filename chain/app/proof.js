@@ -76,9 +76,9 @@ export const PROOF = {
       "tx": "13920144"
     },
     {
-      "label": "Factory V2 create (new vault)",
-      "exec": "3554455",
-      "tx": "3577511"
+      "label": "VexFactoryV2 create (new vault)",
+      "exec": "3554655",
+      "tx": "3577711"
     },
     {
       "label": "execute TransferETH",
@@ -121,6 +121,23 @@ export const PROOF = {
       "tx": "273904"
     },
     {
+      "label": "approveRecovery (first guardian)",
+      "exec": "46380",
+      "tx": "67956"
+    },
+    {
+      "label": "approveRecovery (second guardian, starts the wait)",
+      "exec": "73351",
+      "tx": "94927"
+    },
+    {
+      "label": "finalizeRecovery (after 48 h)",
+      "exec": "52378",
+      "tx": "73442"
+    }
+  ],
+  "gasV3": [
+    {
       "label": "execute SetDailyKey (replace a key, 8 tokens)",
       "exec": "3990233",
       "tx": "4099661"
@@ -152,33 +169,18 @@ export const PROOF = {
     },
     {
       "label": "dailySpend ETH (daily key)",
-      "exec": "68744",
-      "tx": "90300"
+      "exec": "69119",
+      "tx": "90675"
     },
     {
       "label": "dailySpend ERC-20 (daily key)",
-      "exec": "67291",
-      "tx": "88871"
+      "exec": "67666",
+      "tx": "89246"
     },
     {
       "label": "agentSpend ERC-20 (agent)",
-      "exec": "71952",
-      "tx": "93532"
-    },
-    {
-      "label": "approveRecovery (first guardian)",
-      "exec": "46380",
-      "tx": "67956"
-    },
-    {
-      "label": "approveRecovery (second guardian, starts the wait)",
-      "exec": "73351",
-      "tx": "94927"
-    },
-    {
-      "label": "finalizeRecovery (after 48 h)",
-      "exec": "52378",
-      "tx": "73442"
+      "exec": "72330",
+      "tx": "93910"
     }
   ],
   "vendored": {

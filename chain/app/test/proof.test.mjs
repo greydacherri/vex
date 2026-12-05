@@ -28,10 +28,21 @@ test('every deployment file and gas figure appears in the rendered docs', async 
   ].map((k) => [kv[`${k}_exec`], kv[`${k}_tx`]]));
   assert.deepEqual(PROOF.gasV2.map((g) => [g.exec, g.tx]), [
     'register', 'create', 'TransferETH', 'TransferERC20', 'RotateMain', 'Migrate_ETH_and_2_tokens', 'SetRecovery', 'SetGuardians',
-    'CancelRecovery_pending', 'ProposeRecovery',
-    'SetDailyKey_replace_8_tokens', 'SetAgent_replace_8_recipients', 'RevokeAgent', 'SetSentinel', 'Unfreeze', 'Freeze',
-    'DailySpend_ETH', 'DailySpend_ERC20', 'AgentSpend_ERC20', 'ApproveRecovery_first', 'ApproveRecovery_second', 'FinalizeRecovery',
+    'CancelRecovery_pending', 'ProposeRecovery', 'ApproveRecovery_first', 'ApproveRecovery_second', 'FinalizeRecovery',
   ].map((k) => [kv[`v2_${k}_exec`], kv[`v2_${k}_tx`]]));
+  assert.deepEqual(PROOF.gasV3.map((g) => [g.exec, g.tx]), [
+    'SetDailyKey_replace_8_tokens', 'SetAgent_replace_8_recipients', 'RevokeAgent', 'SetSentinel', 'Unfreeze', 'Freeze',
+    'DailySpend_ETH', 'DailySpend_ERC20', 'AgentSpend_ERC20',
+  ].map((k) => [kv[`v2_${k}_exec`], kv[`v2_${k}_tx`]]));
+  assert.equal(PROOF.gasV2[1].label, 'VexFactoryV2 create (new vault)');
+  for (const u of [new URL('../../../README.md', import.meta.url), new URL('../../README.md', import.meta.url)]) {
+    const t = norm(readFileSync(u, 'utf8'));
+    const s2 = t.indexOf('**Stage 2 (V2: ML-DSA-65 main key)**');
+    const s3 = t.indexOf('**Stage 3 (roles)**');
+    assert.ok(s2 >= 0 && s3 > s2, `${u.pathname}: stage-2 and stage-3 gas headings in order`);
+    assert.ok(t.indexOf('SetDailyKey (replace') > s3, `${u.pathname}: stage-3 rows under the stage-3 heading`);
+    assert.ok(t.indexOf('`finalizeRecovery` (after 48 h)') < s3, `${u.pathname}: stage-2 rows above the stage-3 heading`);
+  }
   assert.equal(PROOF.vendored.verifier.commit, '088fee22dcacfc788fbf79bcc1b62daf4f26a5cf');
   assert.equal(PROOF.label, LABEL);
 });

@@ -1,2 +1,2 @@
-v2_DailySpend_ETH_exec 68744
-v2_DailySpend_ETH_tx 90300
+v2_DailySpend_ETH_exec 69119
+v2_DailySpend_ETH_tx 90675

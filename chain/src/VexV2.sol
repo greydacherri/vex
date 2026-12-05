@@ -82,6 +82,8 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///     `guardianEpoch` moves on RotateMain, SetRecovery, SetGuardians, CancelRecovery and finalizeRecovery, so older
 ///     approvals never count. Guardian approvals do not expire otherwise: a lone approval stays until one of those.
 /// finalizeRecovery (anyone) sets the main key and clears the proposal; it does not touch `nonce`.
+/// finalizeRecovery and RotateMain do not change the daily key, agents, sentinel or `frozen`; the new main key
+/// should review them first.
 ///
 /// There is no owner, no upgrade path, no delegatecall; both verifiers are fixed for the life of the vault. The
 /// recovery paths make no external calls except to the two verifiers (view functions).
@@ -195,10 +197,10 @@ contract VexV2 {
     event VaultFrozen(address by);
     event Unfrozen();
     event DailyKeySet(address key);
-    event DailySpent(address token, address to, uint256 amount);
+    event DailySpent(address indexed key, address token, address to, uint256 amount);
     event AgentSet(address agent, address token, uint256 dailyLimit, uint64 expiry);
     event AgentRevoked(address agent);
-    event AgentSpent(address agent, address to, uint256 amount);
+    event AgentSpent(address indexed agent, address token, address to, uint256 amount);
 
     error InvalidSignature();
     error WrongKey();
@@ -417,7 +419,7 @@ contract VexV2 {
         if (amount > remaining) revert OverLimit(remaining);
 
         _dailySpent[k][token][day] = spent + amount; // effects before the transfer: a re-entrant call sees it
-        emit DailySpent(token, to, amount);
+        emit DailySpent(k, token, to, amount);
 
         if (token == address(0)) _sendETH(to, amount);
         else _sendERC20(token, to, amount);
@@ -447,7 +449,7 @@ contract VexV2 {
         if (amount > remaining) revert OverLimit(remaining);
 
         _agentSpent[msg.sender][token][day] = spent + amount; // effects before the transfer: a re-entrant call sees it
-        emit AgentSpent(msg.sender, to, amount);
+        emit AgentSpent(msg.sender, token, to, amount);
 
         if (token == address(0)) _sendETH(to, amount);
         else _sendERC20(token, to, amount);

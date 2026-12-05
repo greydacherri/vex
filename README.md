@@ -4,7 +4,7 @@ An on-chain vault for EVM testnets that you control with post-quantum signatures
 
 - Stage 1 vault (`Vex`): the spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA.
 - V2 vault (`VexV2`): the main key is ML-DSA-65 (FIPS 204), designed to resist quantum attacks (not a guarantee), with a hash-based recovery key and guardians that are ordinary wallets. Any key change by recovery or guardians waits 48 hours and the main key can cancel it. The ML-DSA verifier is vendored third-party code and is unaudited.
-- Stage 3 adds optional limited roles to `VexV2`: a daily key, agent keys and a freeze-only sentinel, all ordinary (not post-quantum) wallets whose power is capped by per-token daily limits and which the main key can revoke.
+- Stage 3 adds optional limited roles to `VexV2`: a daily key, agent keys and a freeze-only sentinel, all ordinary (not post-quantum) wallets that the main key can revoke. The daily key and agents are capped by per-token daily limits; the sentinel can only freeze. An agent spends ETH or an ERC-20 to its own recipient list; an agent re-set to another token uses the limit set in that call; spends are counted per token per day. A key change by recovery or `RotateMain` does not change the daily key, agents, sentinel or freeze; the new main key should review them first.
 - Keys are made and used in your browser and saved as encrypted kit files on your device. There is no server, no analytics, no token, no presale and nothing to buy.
 
 Experimental · not audited · testnet only.
@@ -65,7 +65,7 @@ Built from commit `b954f99`. Anvil deploys from the default dev account are dete
 | Action | Execution gas | Approx. full transaction gas |
 |---|---|---|
 | ML-DSA `register` (once per main key) | 13,867,640 | 13,920,144 |
-| Factory V2 `create` (new vault) | 3,554,455 | 3,577,511 |
+| `VexFactoryV2` `create` (new vault) | 3,554,655 | 3,577,711 |
 | `execute` TransferETH | 3,740,862 | 3,847,054 |
 | `execute` TransferERC20 | 3,737,843 | 3,844,139 |
 | `execute` RotateMain | 3,743,971 | 3,850,407 |
@@ -74,20 +74,25 @@ Built from commit `b954f99`. Anvil deploys from the default dev account are dete
 | `execute` SetGuardians | 3,743,593 | 3,849,877 |
 | `execute` CancelRecovery (one pending) | 3,738,797 | 3,844,649 |
 | `proposeRecovery` (recovery key) | 212,568 | 273,904 |
+| `approveRecovery` (first guardian) | 46,380 | 67,956 |
+| `approveRecovery` (second guardian, starts the wait) | 73,351 | 94,927 |
+| `finalizeRecovery` (after 48 h) | 52,378 | 73,442 |
+
+**Stage 3 (roles)**
+
+| Action | Execution gas | Approx. full transaction gas |
+|---|---|---|
 | `execute` SetDailyKey (replace a key, 8 tokens) | 3,990,233 | 4,099,661 |
 | `execute` SetAgent (replace an agent, 8 recipients) | 3,743,398 | 3,851,378 |
 | `execute` RevokeAgent | 3,724,553 | 3,830,533 |
 | `execute` SetSentinel | 3,727,956 | 3,833,900 |
 | `execute` Unfreeze | 3,694,595 | 3,800,495 |
 | `freeze` (sentinel) | 9,152 | 30,216 |
-| `dailySpend` ETH (daily key) | 68,744 | 90,300 |
-| `dailySpend` ERC-20 (daily key) | 67,291 | 88,871 |
-| `agentSpend` ERC-20 (agent) | 71,952 | 93,532 |
-| `approveRecovery` (first guardian) | 46,380 | 67,956 |
-| `approveRecovery` (second guardian, starts the wait) | 73,351 | 94,927 |
-| `finalizeRecovery` (after 48 h) | 52,378 | 73,442 |
+| `dailySpend` ETH (daily key) | 69,119 | 90,675 |
+| `dailySpend` ERC-20 (daily key) | 67,666 | 89,246 |
+| `agentSpend` ERC-20 (agent) | 72,330 | 93,910 |
 
-Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/gas/actions/*.txt`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of `VexV2` and `VexFactoryV2` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 `execute` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
+Each action is measured in its own test (`chain/test/Gas.t.sol`, output `chain/gas/actions/*.txt`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 and stage-3 figures are measured on the canonical default-profile build of `VexV2` and `VexFactoryV2` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 `execute` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about 13.9M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from `forge test --gas-report` (`chain/gas/vault.txt`, `chain/gas/verifier.txt`):
 
 | Contract | Deployment gas | Size (bytes) |
 |---|---|---|

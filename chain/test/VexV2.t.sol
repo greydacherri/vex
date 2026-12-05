@@ -182,10 +182,10 @@ contract VexV2Test is Test, MlDsaFixtures, TxGas {
     event VaultFrozen(address by);
     event Unfrozen();
     event DailyKeySet(address key);
-    event DailySpent(address token, address to, uint256 amount);
+    event DailySpent(address indexed key, address token, address to, uint256 amount);
     event AgentSet(address agent, address token, uint256 dailyLimit, uint64 expiry);
     event AgentRevoked(address agent);
-    event AgentSpent(address agent, address to, uint256 amount);
+    event AgentSpent(address indexed agent, address token, address to, uint256 amount);
 
     MlDsa65Verifier ml;
     WotsMerkleVerifier wots;
@@ -1664,8 +1664,8 @@ contract VexV2Test is Test, MlDsaFixtures, TxGas {
         for (uint256 i; i < 3; ++i) {
             (address tk, uint256 lim) = (tokens[i], limits[i]);
             uint256 first = lim / 4;
-            vm.expectEmit(false, false, false, true, address(vault));
-            emit DailySpent(tk, FIX_ALICE, first);
+            vm.expectEmit(true, false, false, true, address(vault));
+            emit DailySpent(FIX_D1, tk, FIX_ALICE, first);
             _dspend(FIX_D1, tk, FIX_ALICE, first);
             assertEq(vault.dailySpent(tk), first);
             // More than what is left is refused, with what is left.
@@ -2139,8 +2139,8 @@ contract VexV2Test is Test, MlDsaFixtures, TxGas {
         for (uint256 i; i < 2; ++i) {
             (address ag, address tk, uint256 lim) = (agents[i], tokens[i], limits[i]);
             uint256 first = lim / 4;
-            vm.expectEmit(false, false, false, true, address(vault));
-            emit AgentSpent(ag, FIX_ALICE, first);
+            vm.expectEmit(true, false, false, true, address(vault));
+            emit AgentSpent(ag, tk, FIX_ALICE, first);
             _aspend(ag, tk, FIX_ALICE, first);
             assertEq(vault.agentSpent(ag), first);
             _aspendReverts(ag, tk, second[i], lim - first + 1, _overLimit(lim - first));

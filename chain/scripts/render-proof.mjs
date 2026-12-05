@@ -37,10 +37,11 @@ const GAS_ROWS = [
   ['execute_Migrate_ETH_and_1_token', '`execute` Migrate (ETH + 1 token)'],
 ];
 
-// Stage 2 (V2): measured by GasV2Test on the canonical default-profile artifacts; keys are v2_<name>.
+// Stages 2 and 3 (VexV2): measured by GasV2Test on the canonical default-profile artifacts; keys are v2_<name>.
+// Stage 2: the ML-DSA-65 main key, recovery and guardians.
 const GAS_ROWS_V2 = [
   ['v2_register', 'ML-DSA `register` (once per main key)'],
-  ['v2_create', 'Factory V2 `create` (new vault)'],
+  ['v2_create', '`VexFactoryV2` `create` (new vault)'],
   ['v2_TransferETH', '`execute` TransferETH'],
   ['v2_TransferERC20', '`execute` TransferERC20'],
   ['v2_RotateMain', '`execute` RotateMain'],
@@ -49,6 +50,13 @@ const GAS_ROWS_V2 = [
   ['v2_SetGuardians', '`execute` SetGuardians'],
   ['v2_CancelRecovery_pending', '`execute` CancelRecovery (one pending)'],
   ['v2_ProposeRecovery', '`proposeRecovery` (recovery key)'],
+  ['v2_ApproveRecovery_first', '`approveRecovery` (first guardian)'],
+  ['v2_ApproveRecovery_second', '`approveRecovery` (second guardian, starts the wait)'],
+  ['v2_FinalizeRecovery', '`finalizeRecovery` (after 48 h)'],
+];
+
+// Stage 3: the limited roles (daily key, agents, sentinel).
+const GAS_ROWS_V3 = [
   ['v2_SetDailyKey_replace_8_tokens', '`execute` SetDailyKey (replace a key, 8 tokens)'],
   ['v2_SetAgent_replace_8_recipients', '`execute` SetAgent (replace an agent, 8 recipients)'],
   ['v2_RevokeAgent', '`execute` RevokeAgent'],
@@ -58,9 +66,6 @@ const GAS_ROWS_V2 = [
   ['v2_DailySpend_ETH', '`dailySpend` ETH (daily key)'],
   ['v2_DailySpend_ERC20', '`dailySpend` ERC-20 (daily key)'],
   ['v2_AgentSpend_ERC20', '`agentSpend` ERC-20 (agent)'],
-  ['v2_ApproveRecovery_first', '`approveRecovery` (first guardian)'],
-  ['v2_ApproveRecovery_second', '`approveRecovery` (second guardian, starts the wait)'],
-  ['v2_FinalizeRecovery', '`finalizeRecovery` (after 48 h)'],
 ];
 
 /** Where the vendored code comes from, read from the VERSION / LICENSE files shipped next to it. */
@@ -148,17 +153,19 @@ export function collect() {
     for (const k of [`${key}_exec`, `${key}_tx`]) if (!actions.has(k)) throw new Error(`gas/actions/ is missing ${k}`);
     return { label: label.replace(/`/g, ''), mdLabel: label, exec: actions.get(`${key}_exec`), tx: actions.get(`${key}_tx`) };
   });
-  const gasV2 = GAS_ROWS_V2.map(([key, label]) => {
+  const rowsOf = (rows) => rows.map(([key, label]) => {
     for (const k of [`${key}_exec`, `${key}_tx`]) if (!actions.has(k)) throw new Error(`gas/actions/ is missing ${k}`);
     return { label: label.replace(/`/g, ''), mdLabel: label, exec: actions.get(`${key}_exec`), tx: actions.get(`${key}_tx`) };
   });
+  const gasV2 = rowsOf(GAS_ROWS_V2);
+  const gasV3 = rowsOf(GAS_ROWS_V3);
   const verifierVerify = fnMedian(verTxt, 'WotsMerkleVerifier', 'verify');
   const deployCost = {
     Vex: reportRow(vaultTxt, 'Vex'),
     VexFactory: reportRow(vaultTxt, 'VexFactory'),
     WotsMerkleVerifier: reportRow(verTxt, 'WotsMerkleVerifier'),
   };
-  return { nets, gas, gasV2, verifierVerify, deployCost, provenance: loadProvenance() };
+  return { nets, gas, gasV2, gasV3, verifierVerify, deployCost, provenance: loadProvenance() };
 }
 
 const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -190,7 +197,10 @@ function markdown(c, prefix) {
   L.push('**Stage 2 (V2: ML-DSA-65 main key)**', '');
   L.push('| Action | Execution gas | Approx. full transaction gas |', '|---|---|---|');
   for (const g of c.gasV2) L.push(`| ${g.mdLabel} | ${fmt(g.exec)} | ${fmt(g.tx)} |`);
-  L.push('', `Each action is measured in its own test (\`${prefix}test/Gas.t.sol\`, output \`${prefix}gas/actions/*.txt\`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 figures are measured on the canonical default-profile build of \`VexV2\` and \`VexFactoryV2\` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 \`execute\` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about ${(Number(c.gasV2[0].tx) / 1e6).toFixed(1)}M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from \`forge test --gas-report\` (\`${prefix}gas/vault.txt\`, \`${prefix}gas/verifier.txt\`):`, '');
+  L.push('', '**Stage 3 (roles)**', '');
+  L.push('| Action | Execution gas | Approx. full transaction gas |', '|---|---|---|');
+  for (const g of c.gasV3) L.push(`| ${g.mdLabel} | ${fmt(g.exec)} | ${fmt(g.tx)} |`);
+  L.push('', `Each action is measured in its own test (\`${prefix}test/Gas.t.sol\`, output \`${prefix}gas/actions/*.txt\`) as a nested call inside one transaction, so every figure starts from cold state on a local EVM (setup state is committed first, and a test checks that earlier calls do not warm later ones). The stage-2 and stage-3 figures are measured on the canonical default-profile build of \`VexV2\` and \`VexFactoryV2\` (the same artifacts the deploy script ships). **Execution gas** is the gas the nested call used: it excludes the 21,000 base transaction cost and the calldata cost (a V2 \`execute\` carries a 1,952-byte key and a 3,309-byte signature). **Approx. full transaction gas** is 21,000 plus the larger of (calldata gas + execution gas) and the EIP-7623 calldata floor, with calldata gas 4 per zero byte and 16 per non-zero byte of the actual call data; it ignores access lists and refunds, and it counts the 2,600 cold-account charge for the contract called, which a real transaction does not pay. Every transaction above must (and in the tests does) fit the per-transaction gas cap of 16,777,216 (EIP-7825). Registering a main key in the ML-DSA verifier costs about ${(Number(c.gasV2[0].tx) / 1e6).toFixed(1)}M gas, once per key, in its own transaction. Contract deployment cost and size for stage 1 come from \`forge test --gas-report\` (\`${prefix}gas/vault.txt\`, \`${prefix}gas/verifier.txt\`):`, '');
   L.push('| Contract | Deployment gas | Size (bytes) |', '|---|---|---|');
   for (const [name, r] of Object.entries(c.deployCost)) L.push(`| ${name} | ${fmt(r.cost)} | ${fmt(r.size)} |`);
   L.push('', 'Real testnet costs can differ (for example L2 data fees).', '');
@@ -211,6 +221,7 @@ function proofModule(c) {
     verifierVerifyMedian: c.verifierVerify,
     deployCost: c.deployCost,
     gasV2: c.gasV2.map((g) => ({ label: g.label, exec: g.exec, tx: g.tx })),
+    gasV3: c.gasV3.map((g) => ({ label: g.label, exec: g.exec, tx: g.tx })),
     vendored: c.provenance,
   };
   return `// GENERATED by chain/scripts/render-proof.mjs from deployments/*.json and gas/*.txt. Do not edit.\nexport const PROOF = ${JSON.stringify(data, null, 2)};\n`;

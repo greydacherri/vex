@@ -1,2 +1,2 @@
-v2_DailySpend_ERC20_exec 67291
-v2_DailySpend_ERC20_tx 88871
+v2_DailySpend_ERC20_exec 67666
+v2_DailySpend_ERC20_tx 89246
