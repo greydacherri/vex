@@ -27,7 +27,8 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///                                              recovery (*)
 ///   6 CancelRecovery()  (params = empty bytes)  clears recovery (*); always emits RecoveryCancelled (hash 0 when
 ///                                              nothing was pending)
-///   7-9  not defined (refused as UnknownKind)
+///   7 SetDailyKey(address key, address[] tokens, uint256[] limits)  see DAILY KEY
+///   8-9  not defined (refused as UnknownKind)
 ///   10 SetSentinel(address sentinel)           address(0) disables; does not change `frozen`
 ///   11 Unfreeze()  (params = empty bytes)       clears `frozen` (also when not frozen); the only way out of a freeze
 /// (*) clears recovery: deletes the pending proposal, if any (emitting RecoveryCancelled), and bumps `guardianEpoch`
@@ -36,10 +37,19 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 /// Anyone may submit a signed action (relayers welcome): the signature binds every field.
 ///
 /// SENTINEL. An ordinary (not post-quantum) address set by the main key that can only call freeze(). While `frozen`,
-/// execute refuses the spending kinds 0, 1 and 3 with Frozen (no nonce consumed); every other kind, the recovery and
-/// guardian functions and finalizeRecovery keep working, so a stolen sentinel can freeze but never move funds, and
-/// if the main key is lost the recovered main key can still Unfreeze. Replacing or disabling the sentinel does not
+/// execute refuses the spending kinds 0, 1 and 3 with Frozen (no nonce consumed) and dailySpend reverts Frozen; every
+/// other kind, the recovery and guardian functions and finalizeRecovery keep working, so a stolen sentinel can freeze
+/// but never move funds, and if the main key is lost the recovered main key can still Unfreeze. Replacing or disabling the sentinel does not
 /// unfreeze; only Unfreeze (kind 11) does.
+///
+/// DAILY KEY. An ordinary (not post-quantum) address set by the main key (SetDailyKey) that may call dailySpend to
+/// send up to a per-token limit per UTC day (day = block.timestamp / 1 days; token address(0) = ETH). SetDailyKey
+/// replaces the key and every limit at once: a token it does not name has no limit (dailySpend reverts NoLimit).
+/// Rules: key address(0) disables the daily key and then takes no tokens; otherwise tokens and limits have equal
+/// length <= 8, no duplicate token and no zero limit (else BadPolicy). Spent amounts are recorded per (daily key
+/// address, token, day): re-setting the same key keeps today's spent amount (also with a lower limit: nothing is
+/// left then), a new key starts at zero, and switching back to an earlier key the same day finds its spends still
+/// counted. A stolen daily key can spend up to its limits per day until the main key replaces or disables it.
 ///
 /// RECOVERY. A proposal names a new main key hash (registered, non-zero, not the current main key) and becomes
 /// final from `eta = proposal time + RECOVERY_DELAY` on; until finalizeRecovery lands, the main key can cancel it.
@@ -67,10 +77,13 @@ contract QVaultV2 {
     uint8 internal constant SET_RECOVERY = 4;
     uint8 internal constant SET_GUARDIANS = 5;
     uint8 internal constant CANCEL_RECOVERY = 6;
+    uint8 internal constant SET_DAILY_KEY = 7;
     uint8 internal constant SET_SENTINEL = 10;
     uint8 internal constant UNFREEZE = 11;
-    /// @dev Highest kind `execute` accepts. Kinds 7-9 (between CANCEL_RECOVERY and SET_SENTINEL) are not defined.
+    /// @dev Highest kind `execute` accepts. Kinds 8-9 (between SET_DAILY_KEY and SET_SENTINEL) are not defined.
     uint8 internal constant MAX_KIND = UNFREEZE;
+    /// @dev Most tokens a daily-key policy may name.
+    uint256 internal constant MAX_DAILY_TOKENS = 8;
 
     /// @notice Delay between a recovery proposal and the earliest finalize.
     uint256 public constant RECOVERY_DELAY = 48 hours;
@@ -125,8 +138,16 @@ contract QVaultV2 {
     PendingRecovery public pending;
     /// @notice The address allowed to call freeze(); address(0) disables it. Set by the main key (SetSentinel).
     address public sentinel;
-    /// @notice While true, main-key spends (TransferETH, TransferERC20, Migrate) revert Frozen. Cleared only by Unfreeze.
+    /// @notice While true, main-key spends (TransferETH, TransferERC20, Migrate) and dailySpend revert Frozen. Cleared
+    /// only by Unfreeze.
     bool public frozen;
+    /// @notice The address allowed to call dailySpend; address(0) disables it. Set by the main key (SetDailyKey).
+    address public dailyKey;
+    /// @dev Tokens of the current daily-key policy (<= 8, distinct; address(0) = ETH) and their limits (non-zero).
+    address[] internal _dailyTokens;
+    mapping(address token => uint256) internal _dailyLimit;
+    /// @dev Spent amounts: daily key address => token => day (block.timestamp / 1 days) => amount.
+    mapping(address key => mapping(address token => mapping(uint256 day => uint256))) internal _dailySpent;
 
     event Executed(uint256 indexed nonce, uint8 kind);
     event MainKeyRotated(bytes32 newMainKeyHash);
@@ -140,6 +161,8 @@ contract QVaultV2 {
     event SentinelSet(address sentinel);
     event VaultFrozen(address by);
     event Unfrozen();
+    event DailyKeySet(address key);
+    event DailySpent(address token, address to, uint256 amount);
 
     error InvalidSignature();
     error WrongKey();
@@ -158,6 +181,11 @@ contract QVaultV2 {
     error AlreadyApproved();
     error Frozen();
     error NotSentinel();
+    error NotDailyKey();
+    error NoLimit(address token);
+    error OverLimit(uint256 remaining);
+    error BadPolicy();
+    error BadRecipient();
 
     constructor(
         IMlDsa65Verifier ml,
@@ -198,12 +226,27 @@ contract QVaultV2 {
         return recUsedBitmap[_recWord(leaf)] & (1 << (leaf & 255)) != 0;
     }
 
+    /// @notice Daily limit of `token` (address(0) = ETH) under the current policy; 0 = no limit (cannot spend).
+    function dailyLimit(address token) external view returns (uint256) {
+        return _dailyLimit[token];
+    }
+
+    /// @notice Amount of `token` the current daily key has spent today (UTC day, block.timestamp / 1 days).
+    function dailySpent(address token) external view returns (uint256) {
+        return _dailySpent[dailyKey][token][block.timestamp / 1 days];
+    }
+
+    /// @notice Tokens of the current daily-key policy, in the order SetDailyKey named them.
+    function dailyTokens() external view returns (address[] memory) {
+        return _dailyTokens;
+    }
+
     // ------------------------------------------------------------------ main key
 
     /// @notice Execute one action signed by the main key. `pk` is the main public key (keccak256(pk) must equal
     /// `mainKeyHash`). Reverts as a whole on any failure (no nonce is consumed by a reverted call).
     function execute(uint8 kind, bytes calldata params, bytes calldata pk, bytes calldata sig) external {
-        if (kind > MAX_KIND || (kind > CANCEL_RECOVERY && kind < SET_SENTINEL)) revert UnknownKind(kind);
+        if (kind > MAX_KIND || (kind > SET_DAILY_KEY && kind < SET_SENTINEL)) revert UnknownKind(kind);
         // A frozen vault refuses every spend up front, whoever signed it (`frozen` is public state).
         if ((kind == TRANSFER_ETH || kind == TRANSFER_ERC20 || kind == MIGRATE) && frozen) revert Frozen();
 
@@ -218,7 +261,7 @@ contract QVaultV2 {
         nonce = n + 1;
         emit Executed(n, kind);
 
-        // 3. Action (external calls last; kinds 2, 4-6, 10 and 11 make none besides the verifier view).
+        // 3. Action (external calls last; kinds 2, 4-7, 10 and 11 make none besides the verifier view).
         if (kind == TRANSFER_ETH) {
             (address to, uint256 amount) = abi.decode(params, (address, uint256));
             _sendETH(to, amount);
@@ -255,14 +298,19 @@ contract QVaultV2 {
             bytes32 h = pending.newMainKeyHash;
             bool had = _clearRecovery(); // approvals given before the cancel no longer count
             if (!had) emit RecoveryCancelled(h); // always emitted for an explicit cancel (hash 0: nothing pending)
+        } else if (kind == SET_DAILY_KEY) {
+            (address key, address[] memory tokens, uint256[] memory limits) =
+                abi.decode(params, (address, address[], uint256[]));
+            _setDailyKey(key, tokens, limits);
         } else if (kind == SET_SENTINEL) {
             address s = abi.decode(params, (address));
             sentinel = s; // `frozen` is left as it is: replacing the sentinel does not unfreeze
             emit SentinelSet(s);
-        } else {
-            // UNFREEZE (the kind checks above leave nothing else)
+        } else if (kind == UNFREEZE) {
             frozen = false;
             emit Unfrozen();
+        } else {
+            revert UnknownKind(kind); // unreachable: the kind gate above refuses every other kind
         }
     }
 
@@ -275,6 +323,33 @@ contract QVaultV2 {
         if (s == address(0) || msg.sender != s) revert NotSentinel();
         frozen = true;
         emit VaultFrozen(msg.sender);
+    }
+
+    // ------------------------------------------------------------------ daily key
+
+    /// @notice Send `amount` of `token` (address(0) = ETH) to `to`, within today's limit. Daily key only. Order of
+    /// checks: Frozen (whoever calls, as execute refuses spends before the key check), NotDailyKey, BadPolicy
+    /// (amount 0), BadRecipient (`to` zero or this vault), NoLimit, OverLimit(what is left today). The spent amount
+    /// is recorded before the transfer; a failed transfer reverts the whole call.
+    function dailySpend(address token, address to, uint256 amount) external {
+        if (frozen) revert Frozen();
+        address k = dailyKey;
+        if (k == address(0) || msg.sender != k) revert NotDailyKey();
+        if (amount == 0) revert BadPolicy();
+        if (to == address(0) || to == address(this)) revert BadRecipient();
+        uint256 limit = _dailyLimit[token];
+        if (limit == 0) revert NoLimit(token);
+
+        uint256 day = block.timestamp / 1 days;
+        uint256 spent = _dailySpent[k][token][day];
+        uint256 remaining = spent < limit ? limit - spent : 0; // a lowered limit may be below today's spent amount
+        if (amount > remaining) revert OverLimit(remaining);
+
+        _dailySpent[k][token][day] = spent + amount; // effects before the transfer: a re-entrant call sees it
+        emit DailySpent(token, to, amount);
+
+        if (token == address(0)) _sendETH(to, amount);
+        else _sendERC20(token, to, amount);
     }
 
     // ------------------------------------------------------------------ recovery
@@ -398,6 +473,27 @@ contract QVaultV2 {
         if (g[0] == address(0) && g[1] == address(0) && g[2] == address(0)) return;
         if (g[0] == address(0) || g[1] == address(0) || g[2] == address(0)) revert BadGuardians();
         if (g[0] == g[1] || g[0] == g[2] || g[1] == g[2]) revert BadGuardians();
+    }
+
+    /// @dev Replaces the daily key and every limit (see DAILY KEY). Spent amounts are left as they are.
+    function _setDailyKey(address key, address[] memory tokens, uint256[] memory limits) internal {
+        uint256 n = tokens.length;
+        if (n != limits.length || n > MAX_DAILY_TOKENS || (key == address(0) && n != 0)) revert BadPolicy();
+        address[] storage cur = _dailyTokens;
+        for (uint256 i = cur.length; i > 0; i--) {
+            delete _dailyLimit[cur[i - 1]];
+            cur.pop();
+        }
+        // With every old limit cleared, a non-zero limit already present means a duplicate in `tokens`.
+        for (uint256 i = 0; i < n; i++) {
+            address t = tokens[i];
+            uint256 l = limits[i];
+            if (l == 0 || _dailyLimit[t] != 0) revert BadPolicy();
+            _dailyLimit[t] = l;
+            cur.push(t);
+        }
+        dailyKey = key;
+        emit DailyKeySet(key);
     }
 
     function _sendETH(address to, uint256 amount) internal {

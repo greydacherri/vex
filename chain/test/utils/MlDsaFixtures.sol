@@ -34,6 +34,12 @@ abstract contract MlDsaFixtures {
     /// @dev Sentinel addresses the SetSentinel fixtures name.
     address internal constant FIX_S1 = address(0x5E01);
     address internal constant FIX_S2 = address(0x5E02);
+    /// @dev Daily keys the SetDailyKey fixtures name: two ordinary addresses, a re-entering daily-key contract, and
+    /// an ERC-20 that calls its recipient back on transfer.
+    address internal constant FIX_D1 = address(0xDA01);
+    address internal constant FIX_D2 = address(0xDA02);
+    address internal constant FIX_DAILY_REENTER = 0x7100000000000000000000000000000000000008;
+    address internal constant FIX_CB_TOKEN = 0x7100000000000000000000000000000000000009;
 
     struct FixtureCase {
         string key; // name of the signing key in .keys

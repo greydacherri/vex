@@ -9,6 +9,7 @@ import {MlDsa65Verifier} from "../src/verifiers/MlDsa65Verifier.sol";
 import {WotsMerkleVerifier} from "../src/verifiers/WotsMerkleVerifier.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 import {NoReturnERC20} from "./mocks/NoReturnERC20.sol";
+import {CallbackERC20} from "./mocks/CallbackERC20.sol";
 import {MlDsaFixtures} from "./utils/MlDsaFixtures.sol";
 import {GasMeter, TxGas} from "./utils/TxGas.sol";
 import {SparseWotsTree} from "./utils/SparseWotsTree.sol";
@@ -49,8 +50,47 @@ contract RejectingReceiverV2 {
     }
 }
 
-/// @notice QVaultV2: main-key path (kinds 0-6, 10-11), recovery key, guardians, the 48-hour delay and the sentinel
-/// freeze.
+/// @notice A daily key that is a contract: it pays itself, and from its ETH `receive` hook or its token callback
+/// (CallbackERC20) re-enters dailySpend once, recording the outcome.
+contract ReentrantDailyKey {
+    QVaultV2 public vault;
+    address public reToken;
+    uint256 public reAmount;
+    bool public attempted;
+    bool public reentrySucceeded;
+    bytes public reentryError;
+
+    function arm(QVaultV2 v, address token, uint256 amount) external {
+        vault = v;
+        reToken = token;
+        reAmount = amount;
+    }
+
+    function spend(address token, uint256 amount) external {
+        vault.dailySpend(token, address(this), amount);
+    }
+
+    function _reenter() internal {
+        if (attempted) return;
+        attempted = true;
+        try vault.dailySpend(reToken, address(this), reAmount) {
+            reentrySucceeded = true;
+        } catch (bytes memory e) {
+            reentryError = e;
+        }
+    }
+
+    receive() external payable {
+        _reenter();
+    }
+
+    function onTokenReceived(address, uint256) external {
+        _reenter();
+    }
+}
+
+/// @notice QVaultV2: main-key path (kinds 0-7, 10-11), recovery key, guardians, the 48-hour delay, the sentinel
+/// freeze and the daily key.
 ///
 /// Signatures come from test/vectors/v2-fixtures.json (scripts/make-v2-fixtures.mjs), signed in JS for a vault at
 /// FIX_VAULT on chain FIX_CHAIN_ID. The vault is placed there with deployCodeTo and every contract a fixture's params
@@ -69,6 +109,7 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     uint8 constant SET_RECOVERY = 4;
     uint8 constant SET_GUARDIANS = 5;
     uint8 constant CANCEL_RECOVERY = 6;
+    uint8 constant SET_DAILY_KEY = 7;
     uint8 constant SET_SENTINEL = 10;
     uint8 constant UNFREEZE = 11;
     uint64 constant DELAY = 48 hours;
@@ -99,6 +140,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
     event SentinelSet(address sentinel);
     event VaultFrozen(address by);
     event Unfrozen();
+    event DailyKeySet(address key);
+    event DailySpent(address token, address to, uint256 amount);
 
     MlDsa65Verifier ml;
     WotsMerkleVerifier wots;
@@ -147,6 +190,8 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         vm.etch(FIX_NR_TOKEN, address(new NoReturnERC20()).code);
         vm.etch(FIX_REENTER, address(new ReentererV2()).code);
         vm.etch(FIX_REJECT, address(new RejectingReceiverV2()).code);
+        vm.etch(FIX_CB_TOKEN, address(new CallbackERC20()).code);
+        vm.etch(FIX_DAILY_REENTER, address(new ReentrantDailyKey()).code);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -573,9 +618,9 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
 
     function test_unknownKindReverts() public {
         FixtureCase memory c = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
-        // Kinds 0-6 and 10-11 exist; 7-9 (not yet defined) and anything above 11 are unknown, checked before the key
+        // Kinds 0-7 and 10-11 exist; 8-9 (not yet defined) and anything above 11 are unknown, checked before the key
         // and the signature.
-        uint8[7] memory kinds = [uint8(7), 8, 9, 12, 13, 128, 255];
+        uint8[6] memory kinds = [uint8(8), 9, 12, 13, 128, 255];
         for (uint256 i; i < kinds.length; ++i) {
             vm.expectRevert(abi.encodeWithSelector(QVaultV2.UnknownKind.selector, kinds[i]));
             vault.execute(kinds[i], c.params, pkMain, c.sig);
@@ -1409,6 +1454,39 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(address(vault).balance, 10 ether);
     }
 
+    /// @dev Documented error order of `execute`: kind gate (UnknownKind), then the freeze gate (Frozen), then key and
+    /// signature. On a frozen vault a spend reverts Frozen whatever key or signature comes with it; an unknown kind
+    /// still reverts UnknownKind; a non-spend kind still gets the key and signature checks.
+    function test_frozenErrorPrecedence() public {
+        _setSentinelAndFreeze();
+        FixtureCase memory c = _case("frozen_eth_n1", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether));
+        FixtureCase memory byNext = _case("frozen_eth_by_next_n1", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether));
+        assertTrue(ml.verify(pkNext, byNext.digest, byNext.sig), "the wrong key's signature itself is valid");
+
+        bytes[4] memory pks = [pkNext, pkUnreg, bytes(""), pkMain];
+        bytes[4] memory sigs = [byNext.sig, c.sig, c.sig, _flip(c.sig, 8 * 100)];
+        for (uint256 i; i < pks.length; ++i) {
+            vm.expectRevert(QVaultV2.Frozen.selector);
+            vault.execute(TRANSFER_ETH, c.params, pks[i], sigs[i]);
+        }
+        vm.expectRevert(QVaultV2.Frozen.selector);
+        vault.execute(TRANSFER_ERC20, c.params, pkNext, new bytes(SIG_BYTES - 1));
+        vm.expectRevert(QVaultV2.Frozen.selector);
+        vault.execute(MIGRATE, c.params, bytes(""), bytes(""));
+        // The kind gate comes first.
+        vm.expectRevert(abi.encodeWithSelector(QVaultV2.UnknownKind.selector, uint8(8)));
+        vault.execute(8, c.params, pkNext, byNext.sig);
+        // Non-spend kinds are not gated by the freeze: the key check applies.
+        FixtureCase memory u = _case("unfreeze_by_next_n1", UNFREEZE, "");
+        vm.expectRevert(QVaultV2.WrongKey.selector);
+        vault.execute(u.kind, u.params, pkNext, u.sig);
+        vm.expectRevert(QVaultV2.InvalidSignature.selector);
+        vault.execute(UNFREEZE, "", pkMain, _flip(c.sig, 8 * 100));
+        assertEq(vault.nonce(), 1, "no nonce consumed");
+        assertEq(address(vault).balance, 10 ether);
+        assertTrue(vault.frozen());
+    }
+
     /// @dev Unfreeze on a vault that is not frozen is a no-op action (nonce consumed, event emitted).
     function test_unfreezeWhenNotFrozen() public {
         FixtureCase memory c = _case("unfreeze_n0", UNFREEZE, "");
@@ -1417,6 +1495,477 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         _exec(c);
         assertFalse(vault.frozen());
         assertEq(vault.nonce(), 1);
+    }
+
+    // ---------------------------------------------------------------- daily key (kind 7, dailySpend)
+
+    address constant ETH = address(0);
+
+    function _addrs(address a) internal pure returns (address[] memory t) {
+        t = new address[](1);
+        t[0] = a;
+    }
+
+    function _addrs(address a, address b) internal pure returns (address[] memory t) {
+        t = new address[](2);
+        (t[0], t[1]) = (a, b);
+    }
+
+    function _addrs(address a, address b, address c) internal pure returns (address[] memory t) {
+        t = new address[](3);
+        (t[0], t[1], t[2]) = (a, b, c);
+    }
+
+    function _nums(uint256 a) internal pure returns (uint256[] memory l) {
+        l = new uint256[](1);
+        l[0] = a;
+    }
+
+    function _nums(uint256 a, uint256 b, uint256 c) internal pure returns (uint256[] memory l) {
+        l = new uint256[](3);
+        (l[0], l[1], l[2]) = (a, b, c);
+    }
+
+    /// @dev Policy A of the fixtures: FIX_D1 may spend 1 ETH, 50 TOKEN and 30 NR_TOKEN per day.
+    function _dailyA(address key) internal pure returns (bytes memory) {
+        return abi.encode(key, _addrs(ETH, FIX_TOKEN, FIX_NR_TOKEN), _nums(1 ether, 50e18, 30e18));
+    }
+
+    /// @dev Eight distinct tokens (the maximum), as the generator builds them: ETH, the three mock tokens and
+    /// 0x7101..0x7104; `other` = 0x7201..0x7208. Limits 1..8 ether.
+    function _daily8(bool other) internal pure returns (address[] memory t, uint256[] memory l) {
+        t = new address[](8);
+        l = new uint256[](8);
+        for (uint256 i; i < 8; ++i) {
+            if (other) t[i] = address(uint160(0x7200 + i + 1));
+            else if (i >= 4) t[i] = address(uint160(0x7100 + i - 3));
+            l[i] = (i + 1) * 1 ether;
+        }
+        if (!other) (t[0], t[1], t[2], t[3]) = (ETH, FIX_TOKEN, FIX_NR_TOKEN, FIX_CB_TOKEN);
+    }
+
+    /// @dev Installs policy A (nonce 0 -> 1) and funds the vault with 100 of each mock token (ETH: 10 from setUp).
+    function _setDailyA() internal {
+        _exec(_case("daily_a_n0", SET_DAILY_KEY, _dailyA(FIX_D1)));
+        MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
+        NoReturnERC20(FIX_NR_TOKEN).mint(address(vault), 100e18);
+        CallbackERC20(FIX_CB_TOKEN).mint(address(vault), 100e18);
+    }
+
+    function _dspend(address key, address token, address to, uint256 amount) internal {
+        vm.prank(key);
+        vault.dailySpend(token, to, amount);
+    }
+
+    function _dspendReverts(address key, address token, address to, uint256 amount, bytes memory err) internal {
+        vm.prank(key);
+        vm.expectRevert(err);
+        vault.dailySpend(token, to, amount);
+    }
+
+    function _overLimit(uint256 remaining) internal pure returns (bytes memory) {
+        return abi.encodeWithSelector(QVaultV2.OverLimit.selector, remaining);
+    }
+
+    function _noLimit(address token) internal pure returns (bytes memory) {
+        return abi.encodeWithSelector(QVaultV2.NoLimit.selector, token);
+    }
+
+    function _bytes4(bytes4 s) internal pure returns (bytes memory) {
+        return abi.encodeWithSelector(s);
+    }
+
+    function _nextDayStart() internal view returns (uint256) {
+        return (vm.getBlockTimestamp() / 1 days + 1) * 1 days;
+    }
+
+    function _bal(address token, address who) internal view returns (uint256) {
+        return token == ETH ? who.balance : MockERC20(token).balanceOf(who);
+    }
+
+    function test_setDailyKey() public {
+        FixtureCase memory c = _case("daily_a_n0", SET_DAILY_KEY, _dailyA(FIX_D1));
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit Executed(0, SET_DAILY_KEY);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit DailyKeySet(FIX_D1);
+        _exec(c);
+        assertEq(vault.dailyKey(), FIX_D1);
+        assertEq(vault.dailyLimit(ETH), 1 ether);
+        assertEq(vault.dailyLimit(FIX_TOKEN), 50e18);
+        assertEq(vault.dailyLimit(FIX_NR_TOKEN), 30e18);
+        assertEq(vault.dailyLimit(FIX_CB_TOKEN), 0);
+        address[] memory t = vault.dailyTokens();
+        assertEq(t.length, 3);
+        assertEq(t[0], ETH);
+        assertEq(t[1], FIX_TOKEN);
+        assertEq(t[2], FIX_NR_TOKEN);
+        assertEq(vault.dailySpent(ETH), 0);
+        assertEq(vault.nonce(), 1);
+        assertEq(vault.guardianEpoch(), 0, "SetDailyKey does not touch recovery");
+        assertEq(address(vault).balance, 10 ether);
+    }
+
+    /// @dev Review focus: two spends in one day reach the limit exactly; one wei more is refused. ETH, a standard
+    /// ERC-20 and a no-return ERC-20; no nonce consumed; the limit is per token.
+    function test_dailySpendUpToLimit() public {
+        _setDailyA();
+        address[3] memory tokens = [ETH, FIX_TOKEN, FIX_NR_TOKEN];
+        uint256[3] memory limits = [uint256(1 ether), 50e18, 30e18];
+        for (uint256 i; i < 3; ++i) {
+            (address tk, uint256 lim) = (tokens[i], limits[i]);
+            uint256 first = lim / 4;
+            vm.expectEmit(false, false, false, true, address(vault));
+            emit DailySpent(tk, FIX_ALICE, first);
+            _dspend(FIX_D1, tk, FIX_ALICE, first);
+            assertEq(vault.dailySpent(tk), first);
+            // More than what is left is refused, with what is left.
+            _dspendReverts(FIX_D1, tk, FIX_ALICE, lim - first + 1, _overLimit(lim - first));
+            _dspend(FIX_D1, tk, FIX_ALICE, lim - first);
+            assertEq(vault.dailySpent(tk), lim);
+            assertEq(_bal(tk, FIX_ALICE), lim);
+            _dspendReverts(FIX_D1, tk, FIX_ALICE, 1, _overLimit(0));
+        }
+        assertEq(address(vault).balance, 9 ether);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 50e18);
+        assertEq(NoReturnERC20(FIX_NR_TOKEN).balanceOf(address(vault)), 70e18);
+        assertEq(vault.nonce(), 1, "dailySpend consumes no nonce");
+    }
+
+    /// @dev Review focus: the day is block.timestamp / 1 days (UTC). The last second of a day still counts the day's
+    /// spends; from the next boundary on the full limit is available again, and only once.
+    function test_dailyLimitResetsAtDayBoundary() public {
+        _setDailyA();
+        uint256 boundary = _nextDayStart();
+        assertGt(boundary, T0);
+        _dspend(FIX_D1, ETH, FIX_ALICE, 1 ether);
+        _dspend(FIX_D1, FIX_TOKEN, FIX_ALICE, 50e18);
+        vm.warp(boundary - 1);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _overLimit(0));
+        _dspendReverts(FIX_D1, FIX_TOKEN, FIX_ALICE, 1, _overLimit(0));
+
+        vm.warp(boundary);
+        assertEq(vault.dailySpent(ETH), 0);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1 ether + 1, _overLimit(1 ether));
+        _dspend(FIX_D1, ETH, FIX_ALICE, 1 ether);
+        _dspend(FIX_D1, FIX_TOKEN, FIX_ALICE, 50e18);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _overLimit(0));
+        _dspendReverts(FIX_D1, FIX_TOKEN, FIX_ALICE, 1, _overLimit(0));
+        vm.warp(boundary + 1 days - 1);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _overLimit(0));
+        assertEq(FIX_ALICE.balance, 2 ether);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 100e18);
+    }
+
+    /// @dev Review focus: whatever the sequence of spends and waits, what leaves per day never exceeds the limit, and
+    /// every refusal reports exactly what is left.
+    /// forge-config: default.fuzz.runs = 256
+    function testFuzz_dailyTotalNeverExceedsLimit(uint64[10] memory amounts, uint32[10] memory gaps) public {
+        _setDailyA();
+        vm.deal(address(vault), 100 ether);
+        // Time is tracked here: the optimizer may reuse one read of block.timestamp across vm.warp calls.
+        uint256 ts = T0;
+        uint256 day = ts / 1 days;
+        uint256 spentToday;
+        uint256 total;
+        for (uint256 i; i < 10; ++i) {
+            ts += bound(gaps[i], 0, 20 hours);
+            vm.warp(ts);
+            if (ts / 1 days != day) (day, spentToday) = (ts / 1 days, 0);
+            uint256 amt = bound(amounts[i], 1, 0.7 ether);
+            vm.prank(FIX_D1);
+            try vault.dailySpend(ETH, FIX_ALICE, amt) {
+                spentToday += amt;
+                total += amt;
+            } catch (bytes memory e) {
+                assertGt(spentToday + amt, 1 ether, "refused although within the limit");
+                assertEq(e, _overLimit(1 ether - spentToday));
+            }
+            assertLe(spentToday, 1 ether);
+            assertEq(vault.dailySpent(ETH), spentToday);
+        }
+        assertEq(FIX_ALICE.balance, total);
+    }
+
+    function test_dailySpendTokenWithoutLimit() public {
+        _setDailyA();
+        address[3] memory others = [FIX_CB_TOKEN, FIX_ALICE, FIX_NEW_VAULT];
+        for (uint256 i; i < others.length; ++i) {
+            _dspendReverts(FIX_D1, others[i], FIX_ALICE, 1, _noLimit(others[i]));
+        }
+        assertEq(CallbackERC20(FIX_CB_TOKEN).balanceOf(address(vault)), 100e18);
+    }
+
+    function test_dailySpendWrongCaller() public {
+        // No daily key by default: nobody, not even address(0), can spend.
+        address[4] memory none = [FIX_D1, address(0), FIX_ALICE, address(this)];
+        for (uint256 i; i < none.length; ++i) {
+            _dspendReverts(none[i], ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+        }
+        _setDailyA();
+        address[7] memory others = [FIX_D2, FIX_ALICE, G1, FIX_S1, address(vault), address(this), address(0)];
+        for (uint256 i; i < others.length; ++i) {
+            _dspendReverts(others[i], ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+        }
+        assertEq(address(vault).balance, 10 ether);
+    }
+
+    function test_dailyKeyDisabled() public {
+        _setDailyA();
+        _dspend(FIX_D1, ETH, FIX_ALICE, 0.5 ether);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit DailyKeySet(address(0));
+        _exec(_case("daily_off_n1", SET_DAILY_KEY, abi.encode(address(0), new address[](0), new uint256[](0))));
+        assertEq(vault.dailyKey(), address(0));
+        assertEq(vault.dailyLimit(ETH), 0);
+        assertEq(vault.dailyLimit(FIX_TOKEN), 0);
+        assertEq(vault.dailyTokens().length, 0);
+        assertEq(vault.dailySpent(ETH), 0);
+        address[2] memory callers = [FIX_D1, address(0)];
+        for (uint256 i; i < callers.length; ++i) {
+            _dspendReverts(callers[i], ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+        }
+        assertEq(FIX_ALICE.balance, 0.5 ether);
+    }
+
+    /// @dev Review focus: re-setting the SAME key (same or lower limits) keeps today's spent amount; a lower limit
+    /// than what was already spent leaves nothing (no underflow).
+    function test_resetSameKeyKeepsSpent() public {
+        _setDailyA();
+        _dspend(FIX_D1, ETH, FIX_ALICE, 0.75 ether);
+        _dspend(FIX_D1, FIX_TOKEN, FIX_ALICE, 50e18);
+        uint256 snap = vm.snapshotState();
+
+        _exec(_case("daily_a_n1", SET_DAILY_KEY, _dailyA(FIX_D1)));
+        assertEq(vault.dailySpent(ETH), 0.75 ether);
+        assertEq(vault.dailySpent(FIX_TOKEN), 50e18);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 0.25 ether + 1, _overLimit(0.25 ether));
+        _dspendReverts(FIX_D1, FIX_TOKEN, FIX_ALICE, 1, _overLimit(0));
+        _dspend(FIX_D1, ETH, FIX_ALICE, 0.25 ether);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _overLimit(0));
+        vm.revertToState(snap);
+
+        _exec(_case("daily_lower_n1", SET_DAILY_KEY, abi.encode(FIX_D1, _addrs(ETH), _nums(0.25 ether))));
+        assertEq(vault.dailyLimit(ETH), 0.25 ether);
+        assertEq(vault.dailySpent(ETH), 0.75 ether);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _overLimit(0));
+        vm.warp(_nextDayStart());
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 0.25 ether + 1, _overLimit(0.25 ether));
+        _dspend(FIX_D1, ETH, FIX_ALICE, 0.25 ether);
+        assertEq(FIX_ALICE.balance, 1 ether);
+    }
+
+    /// @dev A NEW key starts at zero; the old key loses its power; switching back to the old key the same day finds
+    /// its spent amount still recorded (spent is keyed by the key address).
+    function test_newKeyStartsAtZero() public {
+        _setDailyA();
+        _dspend(FIX_D1, ETH, FIX_ALICE, 1 ether);
+        _dspend(FIX_D1, FIX_TOKEN, FIX_ALICE, 20e18);
+
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit DailyKeySet(FIX_D2);
+        _exec(_case("daily_d2_n1", SET_DAILY_KEY, _dailyA(FIX_D2)));
+        assertEq(vault.dailyKey(), FIX_D2);
+        assertEq(vault.dailySpent(ETH), 0);
+        assertEq(vault.dailySpent(FIX_TOKEN), 0);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+        _dspend(FIX_D2, ETH, FIX_ALICE, 1 ether);
+        _dspendReverts(FIX_D2, ETH, FIX_ALICE, 1, _overLimit(0));
+
+        _exec(_case("daily_a_n2", SET_DAILY_KEY, _dailyA(FIX_D1)));
+        assertEq(vault.dailySpent(ETH), 1 ether, "back to D1: its spends of today still count");
+        assertEq(vault.dailySpent(FIX_TOKEN), 20e18);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _overLimit(0));
+        _dspendReverts(FIX_D2, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.NotDailyKey.selector));
+        _dspendReverts(FIX_D1, FIX_TOKEN, FIX_ALICE, 30e18 + 1, _overLimit(30e18));
+        assertEq(FIX_ALICE.balance, 2 ether);
+    }
+
+    /// @dev SetDailyKey replaces the limits wholesale: a token the new policy does not name has no limit any more.
+    function test_limitsReplacedWholesale() public {
+        _setDailyA();
+        _dspend(FIX_D1, FIX_TOKEN, FIX_ALICE, 20e18);
+        _exec(_case("daily_token_only_n1", SET_DAILY_KEY, abi.encode(FIX_D1, _addrs(FIX_TOKEN), _nums(50e18))));
+        assertEq(vault.dailyLimit(ETH), 0);
+        assertEq(vault.dailyLimit(FIX_NR_TOKEN), 0);
+        assertEq(vault.dailyLimit(FIX_TOKEN), 50e18);
+        address[] memory t = vault.dailyTokens();
+        assertEq(t.length, 1);
+        assertEq(t[0], FIX_TOKEN);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _noLimit(ETH));
+        _dspendReverts(FIX_D1, FIX_NR_TOKEN, FIX_ALICE, 1, _noLimit(FIX_NR_TOKEN));
+        assertEq(vault.dailySpent(FIX_TOKEN), 20e18);
+        _dspendReverts(FIX_D1, FIX_TOKEN, FIX_ALICE, 30e18 + 1, _overLimit(30e18));
+        _dspend(FIX_D1, FIX_TOKEN, FIX_ALICE, 30e18);
+    }
+
+    function test_dailySpendBadRecipientOrAmount() public {
+        _setDailyA();
+        address[2] memory tokens = [ETH, FIX_TOKEN];
+        for (uint256 i; i < tokens.length; ++i) {
+            _dspendReverts(FIX_D1, tokens[i], address(0), 1, _bytes4(QVaultV2.BadRecipient.selector));
+            _dspendReverts(FIX_D1, tokens[i], address(vault), 1, _bytes4(QVaultV2.BadRecipient.selector));
+            _dspendReverts(FIX_D1, tokens[i], FIX_ALICE, 0, _bytes4(QVaultV2.BadPolicy.selector));
+            assertEq(vault.dailySpent(tokens[i]), 0);
+        }
+        assertEq(address(vault).balance, 10 ether);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(address(vault)), 100e18);
+    }
+
+    /// @dev A failed transfer reverts the whole call: nothing is recorded as spent. A limit set for an address
+    /// without code (misconfigured token) never pays out.
+    function test_dailySpendFailedTransferRecordsNothing() public {
+        _setDailyA();
+        _dspendReverts(FIX_D1, ETH, FIX_REJECT, 1 ether, _bytes4(QVaultV2.TransferFailed.selector));
+        assertEq(vault.dailySpent(ETH), 0);
+        vm.deal(address(vault), 0.5 ether);
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1 ether, _bytes4(QVaultV2.TransferFailed.selector));
+        assertEq(vault.dailySpent(ETH), 0);
+        // ERC-20 balance too low: the token reverts.
+        _dspend(FIX_D1, FIX_NR_TOKEN, FIX_ALICE, 30e18);
+        vm.warp(_nextDayStart());
+        vm.prank(address(vault));
+        NoReturnERC20(FIX_NR_TOKEN).transfer(FIX_ALICE, 60e18); // leaves the vault 10
+        _dspendReverts(FIX_D1, FIX_NR_TOKEN, FIX_ALICE, 11e18, _bytes4(QVaultV2.TransferFailed.selector));
+        assertEq(vault.dailySpent(FIX_NR_TOKEN), 0);
+    }
+
+    function test_dailySpendNoCodeTokenReverts() public {
+        _exec(_case("daily_nocode_n0", SET_DAILY_KEY, abi.encode(FIX_D1, _addrs(FIX_NOCODE), _nums(1 ether))));
+        assertEq(vault.dailyLimit(FIX_NOCODE), 1 ether);
+        _dspendReverts(FIX_D1, FIX_NOCODE, FIX_ALICE, 1, _bytes4(QVaultV2.TransferFailed.selector));
+        assertEq(vault.dailySpent(FIX_NOCODE), 0);
+    }
+
+    /// @dev Review focus: a frozen vault refuses dailySpend (before the caller check, as execute refuses spends
+    /// before the key check), records nothing; SetDailyKey still works while frozen; Unfreeze restores spending.
+    function test_dailySpendFrozen() public {
+        _setDailyA();
+        _exec(_case("set_sentinel_n1", SET_SENTINEL, abi.encode(FIX_S1)));
+        vm.prank(FIX_S1);
+        vault.freeze();
+        address[3] memory tokens = [ETH, FIX_TOKEN, FIX_NR_TOKEN];
+        for (uint256 i; i < tokens.length; ++i) {
+            _dspendReverts(FIX_D1, tokens[i], FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
+            _dspendReverts(FIX_ALICE, tokens[i], FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
+            assertEq(vault.dailySpent(tokens[i]), 0);
+        }
+        assertEq(address(vault).balance, 10 ether);
+
+        _exec(_case("unfreeze_n2", UNFREEZE, ""));
+        _dspend(FIX_D1, ETH, FIX_ALICE, 1 ether);
+        assertEq(FIX_ALICE.balance, 1 ether);
+    }
+
+    function test_setDailyKeyWhileFrozen() public {
+        _setSentinelAndFreeze();
+        _exec(_case("daily_a_n1", SET_DAILY_KEY, _dailyA(FIX_D1)));
+        assertEq(vault.dailyKey(), FIX_D1);
+        assertTrue(vault.frozen(), "SetDailyKey does not unfreeze");
+        _dspendReverts(FIX_D1, ETH, FIX_ALICE, 1, _bytes4(QVaultV2.Frozen.selector));
+    }
+
+    /// @dev Review focus: a daily key that is a contract re-entering dailySpend from its ETH receive hook or a
+    /// token's transfer callback cannot exceed the limit: the spent amount is recorded before the transfer.
+    function test_dailyReentrancyCannotExceedLimit() public {
+        _exec(
+            _case(
+                "daily_reenter_n0",
+                SET_DAILY_KEY,
+                abi.encode(FIX_DAILY_REENTER, _addrs(ETH, FIX_CB_TOKEN), _twoNums(1 ether, 50e18))
+            )
+        );
+        CallbackERC20(FIX_CB_TOKEN).mint(address(vault), 100e18);
+        ReentrantDailyKey r = ReentrantDailyKey(payable(FIX_DAILY_REENTER));
+        address[2] memory tokens = [ETH, FIX_CB_TOKEN];
+        uint256[2] memory limits = [uint256(1 ether), 50e18];
+        for (uint256 i; i < 2; ++i) {
+            (address tk, uint256 lim) = (tokens[i], limits[i]);
+            uint256 snap = vm.snapshotState();
+            // Outer 60%, re-entry 60%: refused with the 40% that is left.
+            uint256 part = lim * 6 / 10;
+            r.arm(vault, tk, part);
+            r.spend(tk, part);
+            assertTrue(r.attempted());
+            assertFalse(r.reentrySucceeded());
+            assertEq(r.reentryError(), _overLimit(lim - part));
+            assertEq(vault.dailySpent(tk), part);
+            assertEq(_bal(tk, FIX_DAILY_REENTER), part);
+            vm.revertToState(snap);
+
+            // Outer 60%, re-entry exactly the 40% left: allowed, and the limit is then used up.
+            r.arm(vault, tk, lim - part);
+            r.spend(tk, part);
+            assertTrue(r.reentrySucceeded());
+            assertEq(vault.dailySpent(tk), lim);
+            assertEq(_bal(tk, FIX_DAILY_REENTER), lim);
+            _dspendReverts(FIX_DAILY_REENTER, tk, FIX_ALICE, 1, _overLimit(0));
+            vm.revertToState(snap);
+        }
+    }
+
+    function _twoNums(uint256 a, uint256 b) internal pure returns (uint256[] memory l) {
+        l = new uint256[](2);
+        (l[0], l[1]) = (a, b);
+    }
+
+    /// @dev Duplicate tokens, length mismatch, more than 8 tokens, a zero limit, or limits for a disabled key: refused
+    /// as BadPolicy (validly signed; the whole call reverts, no nonce consumed).
+    function test_setDailyKeyBadPolicy() public {
+        (address[] memory t8, uint256[] memory l8) = _daily8(false);
+        address[] memory t9 = new address[](9);
+        uint256[] memory l9 = new uint256[](9);
+        for (uint256 i; i < 8; ++i) (t9[i], l9[i]) = (t8[i], l8[i]);
+        (t9[8], l9[8]) = (FIX_ALICE, 1 ether);
+        address[] memory two = _addrs(ETH, FIX_TOKEN);
+
+        string[7] memory names = [
+            "daily_bad_dup_n0",
+            "daily_bad_dup_eth_n0",
+            "daily_bad_len_short_n0",
+            "daily_bad_len_long_n0",
+            "daily_bad_9_n0",
+            "daily_bad_zero_limit_n0",
+            "daily_bad_off_with_tokens_n0"
+        ];
+        bytes[7] memory params = [
+            abi.encode(FIX_D1, _addrs(FIX_TOKEN, ETH, FIX_TOKEN), _nums(1 ether, 1 ether, 1 ether)),
+            abi.encode(FIX_D1, new address[](2), _twoNums(1 ether, 1 ether)),
+            abi.encode(FIX_D1, two, _nums(1 ether)),
+            abi.encode(FIX_D1, _addrs(ETH), _twoNums(1 ether, 1 ether)),
+            abi.encode(FIX_D1, t9, l9),
+            abi.encode(FIX_D1, two, _twoNums(1 ether, 0)),
+            abi.encode(address(0), _addrs(ETH), _nums(1 ether))
+        ];
+        for (uint256 i; i < names.length; ++i) {
+            FixtureCase memory c = _case(names[i], SET_DAILY_KEY, params[i]);
+            vm.expectRevert(QVaultV2.BadPolicy.selector);
+            _exec(c);
+        }
+        _assertUntouched();
+        assertEq(vault.dailyKey(), address(0));
+        assertEq(vault.dailyTokens().length, 0);
+    }
+
+    /// @dev Eight tokens is the maximum and is accepted; a replacement by eight other tokens clears all eight.
+    function test_setDailyKeyEightTokens() public {
+        (address[] memory t, uint256[] memory l) = _daily8(false);
+        _exec(_case("daily_8_n0", SET_DAILY_KEY, abi.encode(FIX_D1, t, l)));
+        for (uint256 i; i < 8; ++i) {
+            assertEq(vault.dailyLimit(t[i]), l[i]);
+        }
+        assertEq(vault.dailyTokens().length, 8);
+        (address[] memory t2, uint256[] memory l2) = _daily8(true);
+        _exec(_case("daily_8_other_n1", SET_DAILY_KEY, abi.encode(FIX_D2, t2, l2)));
+        for (uint256 i; i < 8; ++i) {
+            assertEq(vault.dailyLimit(t[i]), 0);
+            assertEq(vault.dailyLimit(t2[i]), l2[i]);
+        }
+        address[] memory now_ = vault.dailyTokens();
+        assertEq(now_.length, 8);
+        for (uint256 i; i < 8; ++i) {
+            assertEq(now_[i], t2[i]);
+        }
     }
 
     // ---------------------------------------------------------------- reentrancy
@@ -1518,11 +2067,36 @@ contract QVaultV2Test is Test, MlDsaFixtures, TxGas {
         assertFalse(vault.frozen());
     }
 
+    /// @dev SetDailyKey with 8 tokens (first install, and replacing 8 by 8: the worst case) and dailySpend (ETH,
+    /// ERC-20; from D1, GasMeter code placed at FIX_D1, which has no code) under the EIP-7825 cap.
+    function test_gasDailyFitsTxCap() public {
+        (address[] memory t, uint256[] memory l) = _daily8(false);
+        FixtureCase memory c = _case("daily_8_n0", SET_DAILY_KEY, abi.encode(FIX_D1, t, l));
+        _measure("SetDailyKey_8_tokens", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig)));
+        assertEq(vault.dailyKey(), FIX_D1);
+
+        MockERC20(FIX_TOKEN).mint(address(vault), 100e18);
+        vm.etch(FIX_D1, address(meter).code);
+        GasMeter d1 = GasMeter(FIX_D1);
+        _measure("DailySpend_ETH", d1, abi.encodeCall(QVaultV2.dailySpend, (ETH, FIX_ALICE, 0.5 ether)));
+        _measure("DailySpend_ERC20", d1, abi.encodeCall(QVaultV2.dailySpend, (FIX_TOKEN, FIX_ALICE, 1e18)));
+        assertEq(FIX_ALICE.balance, 0.5 ether);
+        assertEq(MockERC20(FIX_TOKEN).balanceOf(FIX_ALICE), 1e18);
+
+        (address[] memory t2, uint256[] memory l2) = _daily8(true);
+        c = _case("daily_8_other_n1", SET_DAILY_KEY, abi.encode(FIX_D2, t2, l2));
+        _measure(
+            "SetDailyKey_replace_8_by_8", meter, abi.encodeCall(QVaultV2.execute, (c.kind, c.params, pkMain, c.sig))
+        );
+        assertEq(vault.dailyKey(), FIX_D2);
+    }
+
     /// @dev One recovery call run as a capped transaction would run it; asserts it succeeds and fits the cap.
     function _measure(string memory label, GasMeter m, bytes memory cd) internal {
         (bool ok,, uint256 used) = m.run(address(vault), cd, _capExecGas(cd));
         assertTrue(ok, string.concat(label, ": must succeed with the gas a capped transaction leaves"));
         assertLt(_txGas(used, cd), TX_GAS_CAP, label);
+        emit log_named_uint(string.concat(label, " (tx gas, estimate)"), _txGas(used, cd));
     }
 
     /// @dev propose / approve / finalize under the EIP-7825 cap (cancel is covered by test_gasPerKindFitsTxCap).

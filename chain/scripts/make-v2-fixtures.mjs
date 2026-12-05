@@ -43,16 +43,21 @@ const G3 = '0x0000000000000000000000000000000000006003';
 const G4 = '0x0000000000000000000000000000000000006004';
 const S1 = '0x0000000000000000000000000000000000005e01'; // sentinels (ordinary addresses, pranked in the tests)
 const S2 = '0x0000000000000000000000000000000000005e02';
+const D1 = '0x000000000000000000000000000000000000da01'; // daily keys (ordinary addresses, pranked in the tests)
+const D2 = '0x000000000000000000000000000000000000da02';
+const DAILY_REENTER = '0x7100000000000000000000000000000000000008'; // daily-key contract that re-enters dailySpend
+const CB_TOKEN = '0x7100000000000000000000000000000000000009'; // ERC-20 that calls the recipient back on transfer
 const ZERO = '0x0000000000000000000000000000000000000000';
+const ETH = ZERO; // the daily key's token address for ETH
 
-// Kinds 7-9 are not defined yet: the vault refuses them as unknown.
+// Kinds 8-9 are not defined yet: the vault refuses them as unknown.
 const KIND = {
   TransferETH: 0, TransferERC20: 1, RotateMain: 2, Migrate: 3, SetRecovery: 4, SetGuardians: 5, CancelRecovery: 6,
-  SetSentinel: 10, Unfreeze: 11,
+  SetDailyKey: 7, SetSentinel: 10, Unfreeze: 11,
 };
 const ETHER = 10n ** 18n;
 
-// ── Minimal ABI encoding (static words + one dynamic address[]) ─────────────────────────────────
+// ── Minimal ABI encoding (static words, dynamic address[] / uint256[]) ─────────────────────────────────
 const enc = new TextEncoder();
 const hex = (b) => '0x' + Buffer.from(b).toString('hex');
 const concat = (...parts) => Buffer.concat(parts.map((p) => Buffer.from(p)));
@@ -72,6 +77,14 @@ function bytes32(b) {
 }
 // abi.encode(address, address[]): head = (address, offset 0x40), tail = (length, items).
 const encAddrAddrArray = (a, list) => concat(address(a), uint(64), uint(list.length), ...list.map(address));
+// abi.encode(address, address[], uint256[]): head = (address, offset 0x60, offset of the second array), then the
+// two tails (length, items) in order.
+const encAddrAddrArrayUintArray = (a, list, nums) =>
+  concat(
+    address(a), uint(96), uint(96 + 32 * (1 + list.length)),
+    uint(list.length), ...list.map(address),
+    uint(nums.length), ...nums.map(uint),
+  );
 
 const P = {
   TransferETH: (to, amount) => concat(address(to), uint(amount)),
@@ -84,6 +97,7 @@ const P = {
     return concat(...g.map(address)); // address[3] is static: three words, no offset
   },
   CancelRecovery: () => Buffer.alloc(0),
+  SetDailyKey: (key, tokens, limits) => encAddrAddrArrayUintArray(key, tokens, limits),
   SetSentinel: (s) => address(s),
   Unfreeze: () => Buffer.alloc(0),
 };
@@ -157,6 +171,15 @@ const REC0 = RECOVERY_KEYS.rec0;
 const REC1 = RECOVERY_KEYS.rec1;
 const Z32 = Buffer.alloc(32);
 
+// ── Daily-key policies (kind 7) ───────────────────────────────────────────────────────────────────
+//   DAILY_A   D1 may spend 1 ETH, 50 TOKEN and 30 NR_TOKEN per day
+//   DAILY_8   eight distinct tokens (the maximum); DAILY_8_OTHER eight others (a replacement clears 8, writes 8)
+const DAILY_A = [[ETH, TOKEN, NR_TOKEN], [ETHER, 50n * ETHER, 30n * ETHER]];
+const tokenAt = (prefix, i) => '0x' + '0'.repeat(36) + prefix + i.toString(16).padStart(2, '0');
+const DAILY_8 = [ETH, TOKEN, NR_TOKEN, CB_TOKEN, ...[1, 2, 3, 4].map((i) => tokenAt('71', i))];
+const DAILY_8_OTHER = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => tokenAt('72', i));
+const DAILY_8_LIMITS = [1, 2, 3, 4, 5, 6, 7, 8].map((i) => BigInt(i) * ETHER);
+
 // ── Cases: { key, nonce, kind, params } ─────────────────────────────────────────────────────────
 const CASES = {
   eth_transfer: { key: 'main', nonce: 0, kind: KIND.TransferETH, params: P.TransferETH(ALICE, (3n * ETHER) / 2n) },
@@ -214,6 +237,35 @@ const CASES = {
   // Settings changes while frozen (accepted; kinds 4 and 6 at n1 are set_recovery_rec1_n1 and cancel_n1).
   rotate_next_n1: { key: 'main', nonce: 1, kind: KIND.RotateMain, params: P.RotateMain(KEYS.next.pkHash) },
   set_guardians_n1: { key: 'main', nonce: 1, kind: KIND.SetGuardians, params: P.SetGuardians([G1, G2, G4]) },
+  // Daily key (kind 7).
+  daily_a_n0: { key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, ...DAILY_A) },
+  daily_a_n1: { key: 'main', nonce: 1, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, ...DAILY_A) },
+  daily_a_n2: { key: 'main', nonce: 2, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, ...DAILY_A) },
+  daily_d2_n1: { key: 'main', nonce: 1, kind: KIND.SetDailyKey, params: P.SetDailyKey(D2, ...DAILY_A) },
+  daily_token_only_n1: { key: 'main', nonce: 1, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, [TOKEN], [50n * ETHER]) },
+  daily_lower_n1: { key: 'main', nonce: 1, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, [ETH], [ETHER / 4n]) },
+  daily_off_n1: { key: 'main', nonce: 1, kind: KIND.SetDailyKey, params: P.SetDailyKey(ZERO, [], []) },
+  daily_reenter_n0: {
+    key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(DAILY_REENTER, [ETH, CB_TOKEN], [ETHER, 50n * ETHER]),
+  },
+  daily_nocode_n0: { key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, [NOCODE], [ETHER]) },
+  daily_8_n0: { key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, DAILY_8, DAILY_8_LIMITS) },
+  daily_8_other_n1: { key: 'main', nonce: 1, kind: KIND.SetDailyKey, params: P.SetDailyKey(D2, DAILY_8_OTHER, DAILY_8_LIMITS) },
+  // Refused policies (BadPolicy), each validly signed at nonce 0.
+  daily_bad_dup_n0: {
+    key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, [TOKEN, ETH, TOKEN], [ETHER, ETHER, ETHER]),
+  },
+  daily_bad_dup_eth_n0: { key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, [ETH, ETH], [ETHER, ETHER]) },
+  daily_bad_len_short_n0: { key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, [ETH, TOKEN], [ETHER]) },
+  daily_bad_len_long_n0: { key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, [ETH], [ETHER, ETHER]) },
+  daily_bad_9_n0: {
+    key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, [...DAILY_8, ALICE], [...DAILY_8_LIMITS, ETHER]),
+  },
+  daily_bad_zero_limit_n0: { key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(D1, [ETH, TOKEN], [ETHER, 0n]) },
+  daily_bad_off_with_tokens_n0: { key: 'main', nonce: 0, kind: KIND.SetDailyKey, params: P.SetDailyKey(ZERO, [ETH], [ETHER]) },
+  // Freeze interplay: sentinel S1 at nonce 1 (after daily_a_n0), Unfreeze at nonce 2.
+  set_sentinel_n1: { key: 'main', nonce: 1, kind: KIND.SetSentinel, params: P.SetSentinel(S1) },
+  unfreeze_n2: { key: 'main', nonce: 2, kind: KIND.Unfreeze, params: P.Unfreeze() },
 };
 
 // ── Recovery digests computed from the formula (checked against vault.recoveryDigest) ─────────────
