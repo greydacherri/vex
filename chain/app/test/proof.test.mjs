@@ -53,7 +53,10 @@ test('docs make no token, price, quantum-proof, audited or mainnet claims', () =
   const docs = [new URL('../../../README.md', import.meta.url), new URL('../../README.md', import.meta.url), new URL('../ui/docs.js', import.meta.url)];
   for (const u of docs) {
     const t = readFileSync(u, 'utf8');
-    const chainPart = u.pathname.endsWith('/README.md') && !u.pathname.includes('/chain/') ? t.slice(t.indexOf('Vex (testnet)')) : t;
+    const isRoot = u.pathname.endsWith('/README.md') && !u.pathname.includes('/chain/');
+    const at = isRoot ? t.indexOf('Vex (testnet)') : 0;
+    assert.ok(at >= 0, `${u.pathname}: anchor "Vex (testnet)" missing, the check would see nothing`);
+    const chainPart = t.slice(at);
     assert.doesNotMatch(chainPart, /x402|airdrop|\bAPY\b|price target|quantum[- ]proof|(?<!not )(?<!un)\baudited\b/i, u.pathname);
     assert.doesNotMatch(chainPart.replace(/read-only mainnet RPCs/g, ''), /mainnet/i, u.pathname);
     assert.doesNotMatch(chainPart.replace(/no presale|nothing to buy/gi, ''), /\bpresale\b/i, u.pathname);

@@ -1,77 +1,27 @@
-# Vex
+# Vex (testnet)
 
-An offline seed-phrase vault for the quantum era, in a single HTML file.
+An on-chain vault for EVM testnets that you control with post-quantum signatures, plus a static web app that runs in your browser.
 
-Vex encrypts a seed phrase inside your browser with AES-256-GCM, under a key derived from your password with PBKDF2-HMAC-SHA256 (600,000 rounds). It also tells you which Bitcoin address types already expose their public key, the one thing a quantum attack needs.
+- Stage 1 vault (`Vex`): the spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA.
+- V2 vault (`VexV2`): the main key is ML-DSA-65 (FIPS 204), designed to resist quantum attacks (not a guarantee), with a hash-based recovery key and guardians that are ordinary wallets. Any key change by recovery or guardians waits 48 hours and the main key can cancel it. The ML-DSA verifier is vendored third-party code and is unaudited.
+- Stage 3 adds optional limited roles to `VexV2`: a daily key, agent keys and a freeze-only sentinel, all ordinary (not post-quantum) wallets whose power is capped by per-token daily limits and which the main key can revoke.
+- Keys are made and used in your browser and saved as encrypted kit files on your device. There is no server, no analytics, no token, no presale and nothing to buy.
 
-- One file: `index.html`. No server, no build step, no dependencies.
-- No network: the page declares `connect-src 'none'`, so the browser blocks every request it might make.
-- No account, no token, no contract, no presale. Anything sold under this name is a scam.
+Experimental · not audited · testnet only.
 
-## Use it safely
+The offline seed-backup page is a separate project.
 
-1. Download `index.html` and `SHA256SUMS.txt` from a release.
-2. Check the hash (see below). Don't use a file whose hash doesn't match.
-3. Copy the file to a USB stick and open it on a clean machine with networking switched off.
-4. Test with a fake seed first. Encrypt, then open the result in the Decrypt tab.
-5. Keep the `QV1.` backup and a copy of `index.html` in more than one place. Store the password separately.
+## Run it
 
-## Verify the file
-
-Windows (PowerShell or cmd):
-
-```
-certutil -hashfile index.html SHA256
-```
-
-macOS / Linux:
-
-```
-shasum -a 256 index.html
-```
-
-The output must match the line for `index.html` in `SHA256SUMS.txt` of the same release.
-
-Inside the page, open **Docs** to read the encryption code that is running, run the standard test vectors (RFC 7914 PBKDF2-HMAC-SHA256, GCM spec test cases 13 and 14, a QV1 known-answer backup and a tamper check) and see the QV1 format.
-
-## Backup format (QV1)
-
-`QV1.<rounds>.<salt>.<iv>.<sealed>`, each part base64url-encoded.
-
-| Part    | Meaning |
-|---------|---------|
-| version | `QV1`, also bound as associated data |
-| rounds  | PBKDF2-HMAC-SHA256 iterations (600000) |
-| salt    | 16 random bytes per backup |
-| iv      | 12 random bytes per backup |
-| sealed  | AES-256-GCM of `{"v","seed","note","created"}` as JSON, 16-byte tag, associated data `QV1.<rounds>` |
-
-Key = PBKDF2-HMAC-SHA256(password normalised to NFKC, salt, rounds, 256 bits).
-
-## Limits
-
-- It can't make Bitcoin itself quantum-safe. Only a protocol upgrade can change Bitcoin's signatures.
-- A weak password is a weak backup. There is no password reset.
-- Malware or a browser extension on the machine can read what you type. Use a clean, offline machine.
-- It's a backup tool, not a hardware wallet.
-
-## Releasing (maintainers)
-
-Run `./make-sums.ps1` after the final edit to `index.html`, commit `SHA256SUMS.txt`, tag the version and attach both files to the GitHub release.
-
-Not financial advice. Use at your own risk.
-
-## Vex (testnet)
-
-A separate project in `chain/`: a vault contract for EVM testnets whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA, with a static web app. Stage 2 adds a VexV2 vault whose main key is ML-DSA-65 (FIPS 204), designed to resist quantum attacks (not a guarantee), with a hash-based recovery key and guardians that are ordinary wallets; any key change by recovery or guardians waits 48 hours and the main key can cancel it. Stage 3 adds optional limited roles to VexV2: a daily key, agent keys and a freeze-only sentinel, all ordinary (not post-quantum) wallets whose power is capped by per-token daily limits and which the main key can revoke. The ML-DSA verifier it uses is vendored third-party code and is unaudited. It does not change the offline page above. There is no token, no presale and nothing to buy. Experimental · not audited · testnet only.
-
-Details, layout and how to run everything are in [chain/README.md](chain/README.md). Quick start:
+Details, layout and security notes are in [chain/README.md](chain/README.md). Quick start:
 
 ```
 cd chain && forge test          # contracts
 node --test chain/app/test/     # app libraries
 node chain/app/serve.mjs        # serve the app locally
 ```
+
+The web app is in `chain/app/`. The page at the repository root only forwards to it.
 
 <!-- proof:start -->
 **Experimental · not audited · testnet only.** Generated by `chain/scripts/render-proof.mjs` from `chain/deployments/*.json` and `chain/gas/*.txt`. Do not edit between the markers.

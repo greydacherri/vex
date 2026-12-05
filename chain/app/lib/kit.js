@@ -1,4 +1,4 @@
-// VX1 key kit: PBKDF2-HMAC-SHA256 -> AES-256-GCM, same construction as the offline page's QV1 backup.
+// VX1 key kit: PBKDF2-HMAC-SHA256 -> AES-256-GCM, same construction as the QV1 backup format.
 const PREFIX = 'VX1';
 // Kits sealed before the project was renamed carry the prefix QK1 or KC1; they are refused with a message that says so.
 const OLD_PREFIXES = ['QK1', 'KC1'];
