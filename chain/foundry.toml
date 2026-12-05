@@ -9,6 +9,7 @@ evm_version = "prague" # explicit: forge's default follows the compiler (osaka w
 optimizer = true
 optimizer_runs = 1000000
 gas_limit = 4000000000 # only for test_signerMatchesVectors (full-tree derive + sign in Solidity)
+isolate = true # explicit (forge default today): each call from a test body is its own transaction; gas tests rely on it
 fs_permissions = [{ access = "read-write", path = "./test/vectors" }, { access = "read-write", path = "./deployments" }, { access = "read-write", path = "./gas" }]
 
 # The vendored ML-DSA verifier (src/vendor/mldsa, see its VERSION) is built as upstream builds it:

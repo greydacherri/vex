@@ -2,7 +2,7 @@ No files changed, compilation skipped
 
 Ran 1 test for test/WotsMerkleVerifier.t.sol:WotsMerkleVerifierTest
 [PASS] test_vectorsVerify() (gas: 5757396)
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 3.72ms (2.20ms CPU time)
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 3.69ms (2.28ms CPU time)
 
 ╭------------------------------------------------------------------+-----------------+--------+--------+--------+---------╮
 | src/verifiers/WotsMerkleVerifier.sol:WotsMerkleVerifier Contract |                 |        |        |        |         |
@@ -19,4 +19,4 @@ Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 3.72ms (2.20ms CPU 
 ╰------------------------------------------------------------------+-----------------+--------+--------+--------+---------╯
 
 
-Ran 1 test suite in 5.60ms (3.72ms CPU time): 1 tests passed, 0 failed, 0 skipped (1 total tests)
+Ran 1 test suite in 4.78ms (3.69ms CPU time): 1 tests passed, 0 failed, 0 skipped (1 total tests)

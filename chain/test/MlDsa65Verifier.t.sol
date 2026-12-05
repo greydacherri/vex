@@ -89,7 +89,7 @@ contract MlDsa65VerifierTest is Test {
         uint256 fail;
         for (uint256 n; n < ids.length; ++n) {
             string memory what = string.concat("tcId ", vm.toString(ids[n]), ": ", reason[n]);
-            bytes32 h = v.register(pk[n]);
+            bytes32 h = _registerCapped(pk[n], what);
             assertEq(h, keccak256(pk[n]), what);
             assertTrue(v.isRegistered(h), what);
             assertEq(f.verifyWithContext(ML_DSA_65, h, ctx[n], m[n], sig[n]), expected[n], what);
@@ -103,7 +103,7 @@ contract MlDsa65VerifierTest is Test {
     function test_digestVectors() public {
         uint256 pass;
         for (uint256 n; n < dPk.length; ++n) {
-            v.register(dPk[n]);
+            _registerCapped(dPk[n], dReason[n]);
             assertEq(v.verify(dPk[n], dDigest[n], dSig[n]), dPassed[n], dReason[n]);
             if (dPassed[n]) ++pass;
         }
@@ -199,6 +199,16 @@ contract MlDsa65VerifierTest is Test {
         uint256 std = _calldataGas(cd);
         uint256 floor = (std / 4) * 10;
         return 21000 + (std + execGas > floor ? std + execGas : floor);
+    }
+
+    /// @dev register(pk) as a capped transaction would run it: the nested call gets exactly (cap - 21,000 - calldata
+    /// gas) and must succeed, and the estimated transaction gas must be under the cap (asserted for every vector key).
+    function _registerCapped(bytes memory pk, string memory what) internal returns (bytes32 h) {
+        bytes memory cd = abi.encodeCall(MlDsa65Verifier.register, (pk));
+        (bool ok, bytes memory ret, uint256 used) = _meter(cd, TX_GAS_CAP - 21000 - _calldataGas(cd));
+        assertTrue(ok, string.concat("register under the tx cap: ", what));
+        assertLt(_txGas(used, cd), TX_GAS_CAP, what);
+        h = abi.decode(ret, (bytes32));
     }
 
     function test_registerIdempotent() public {

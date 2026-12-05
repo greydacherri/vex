@@ -13,7 +13,7 @@ Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532).
 - `app/`: the static web app (no build step, no server, no analytics). Tests in `app/test/`, end-to-end flow in `app/e2e/flow.mjs`.
 - `script/`: `Deploy.s.sol` and the owner's deploy steps in `script/README.md`.
 - `deployments/<chainId>.json`: addresses and code hashes written by the deploy script.
-- `gas/`: committed gas output (`actions/*.txt`, `vault.txt`, `verifier.txt`, `mldsa.txt`).
+- `gas/`: committed gas output (`actions/*.txt`, `vault.txt`, `verifier.txt`, `mldsa.txt`); `vault.txt` and `verifier.txt` are regenerated with `sh scripts/gas-reports.sh` (stdout only, no colour, checked for leaked paths).
 - `scripts/`: `make-vectors.mjs` (test vectors), `make-mldsa-vectors.mjs` (ML-DSA-65 vectors: NIST ACVP subset and empty-context digest vectors) and `render-proof.mjs` (see Proof below; it also renders `app/lib/create2-params.js`, the pinned `QVault` creation code, from `test/vectors/create2.json`).
 
 ## Run the tests
