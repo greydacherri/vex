@@ -6,7 +6,7 @@ import { readVaultV2, readApprovals, isRegistered } from '../lib/vault-v2.js';
 import { guardianIndex, guardiansEnabled, approvalSummary, parseKeyHash, shortHash, sourceLabel } from '../lib/v2view.js';
 import { parseAddress } from '../lib/units.js';
 import { state, h, chain, rpcUrl, cs, errText, stepBox, ensureAccount, sendAndWait, explorerLink } from './core.js';
-import { LABEL, ECDSA_NOTE, v2Ready, vaultVersion, readV2Info, pendingStatus } from './core-v2.js';
+import { ECDSA_NOTE, v2Ready, vaultVersion, readV2Info, pendingStatus } from './core-v2.js';
 
 /** Everything the screen shows and the reasons an approval would be refused. */
 async function inspect(vault, hash, account) {
@@ -43,8 +43,7 @@ function show(out, vault, hash, account, r) {
 }
 
 export function renderGuardian(root) {
-  root.append(h('h2', { text: 'Guardian' }), h('div', { class: 'note warn', text: `Vex V2 is ${LABEL}.` }),
-    h('p', { class: 'lead', text: 'For guardians of a V2 vault. Approve a new main key only if the vault owner asked you to, through a channel you trust, and the key hash below matches what they gave you.' }),
+  root.append(h('h2', { text: 'Guardian' }), h('p', { class: 'lead', text: 'For guardians of a V2 vault. Approve a new main key only if the vault owner asked you to, through a channel you trust, and the key hash below matches what they gave you.' }),
     h('div', { class: 'note warn', text: ECDSA_NOTE }));
   if (!v2Ready()) { root.append(h('div', { class: 'note warn', text: `V2 vaults are not deployed yet on ${chain().name}.` })); return; }
 

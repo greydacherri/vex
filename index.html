@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Vex: a vault contract on EVM testnets, controlled with post-quantum signatures. Unaudited. Testnet only. No token.">
+<meta name="description" content="Vex: a vault contract on EVM chains, controlled with post-quantum signatures. No token.">
 <meta name="theme-color" content="#f2eee5">
 <title>Vex · an on-chain vault with post-quantum keys (testnet)</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%23151412%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%275%27 fill=%27%23e2432a%27/%3E%3C/svg%3E">
@@ -29,7 +29,6 @@
     <a href="chain/app/#scan">Scan</a>
     <a href="chain/app/#docs">Docs</a>
   </nav>
-  <span class="who" title="Experimental, not audited. Use throwaway testnet funds only.">Testnet only</span>
   <a class="chip ink nav-app" href="chain/app/">Open the app</a>
 </header>
 
@@ -39,9 +38,8 @@
     <div class="copy">
       <div class="eb">On-chain vault · post-quantum keys</div>
       <h1><span class="ln"><span>Sign with</span></span><span class="ln"><span>lattices,</span></span><span class="ln"><em>not curves.</em></span></h1>
-      <p class="lede">A vault contract on EVM testnets, controlled with post-quantum signatures. Keys are made in your browser and stored on your device as encrypted kit files. No server, no analytics, no token.</p>
+      <p class="lede">A vault contract on EVM chains, controlled with post-quantum signatures. Keys are made in your browser and stored on your device as encrypted kit files. No server, no analytics, no token.</p>
       <div class="cta"><a class="btn" href="chain/app/">Open the app</a><a class="ul" href="#see">How it works</a></div>
-      <div class="ca" role="note"><span class="ca-k">Experimental · not audited · testnet only</span><span class="ca-note">Use throwaway testnet funds only.</span></div>
     </div>
     <div class="orb">
       <canvas id="lattice" tabindex="0" role="img" aria-label="A rotating 3D lattice with a hidden key point. Drag to turn it."></canvas>
@@ -140,7 +138,6 @@
         <tr><td>Per-day spending limits</td><td>No</td><td>Not by default</td><td class="us">Daily key and agents, per token</td></tr>
         <tr><td>Freeze outgoing transfers</td><td>No</td><td>Not by default</td><td class="us">Sentinel freezes, main key unfreezes</td></tr>
         <tr><td>Gas per transfer</td><td>Low</td><td>Moderate</td><td class="us" id="cmp-gas">High</td></tr>
-        <tr><td>Audited</td><td>Varies by wallet</td><td>Major ones, yes</td><td class="us">Not yet</td></tr>
       </tbody>
     </table>
   </section>
@@ -153,7 +150,6 @@
       <div class="card"><span class="num mono">B</span><h3>Families and small teams</h3><p>Three trusted guardians. Any two can move the vault to a new main key. The 48-hour wait lets the owner cancel.</p></div>
       <div class="card"><span class="num mono">C</span><h3>Bots and agents</h3><p>A script gets its own key: one token, a few recipients, a daily budget, an expiry. A leak costs at most that budget per day until you revoke it.</p></div>
     </div>
-    <p class="fine">Testnets and test funds only, while the code is unaudited.</p>
   </section>
 
   <section class="cta-band wrap"><h3>Try it on testnet.</h3><div class="row"><a class="btn" href="chain/app/">Open the app</a><a class="ul" href="chain/app/#docs">Read the docs</a></div></section>
@@ -161,7 +157,7 @@
 </main>
 
 <footer class="foot wrap">
-  <div class="fcol"><span class="brand small">Vex</span><p class="foot-warn">Experimental · not audited · testnet only</p><p>No token, no presale. Anything sold under this name is a scam.</p><div class="mono net">Own files only. No analytics, no cookies.</div></div>
+  <div class="fcol"><span class="brand small">Vex</span><p>No token, no presale. Anything sold under this name is a scam.</p><div class="mono net">Own files only. No analytics, no cookies.</div></div>
   <div class="fcol"><h5>Use it</h5><a href="chain/app/">Open the app</a><a href="chain/app/#create">Create a vault</a><a href="chain/app/#scan">Scan an address</a></div>
   <div class="fcol"><h5>Read it</h5><a href="chain/app/#docs">Docs</a><a href="README.md">README</a><a href="chain/README.md">Contracts and tests</a></div>
   <div class="fcol"><h5>Inside</h5><span class="mono">ML-DSA-65 · FIPS 204</span><span class="mono">WOTS+ · Merkle, 1,024 leaves</span><span class="mono">Keccak-256</span></div>

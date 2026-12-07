@@ -15,7 +15,7 @@ import {
   sendAndWait, signingLock, explorerLink,
 } from './core.js';
 import {
-  LABEL, RECOVERY_SAVE_WARNING, v2Ready, vaultVersion, readV2Info, pendingStatus, sealStep, saveMainKit, registerStep,
+  RECOVERY_SAVE_WARNING, v2Ready, vaultVersion, readV2Info, pendingStatus, sealStep, saveMainKit, registerStep,
   recKitName,
 } from './core-v2.js';
 
@@ -253,8 +253,7 @@ async function guardianKeyFlow(root, vaultIn, box) {
 }
 
 export function renderRecovery(root) {
-  root.append(h('h2', { text: 'Recovery' }), h('div', { class: 'note warn', text: `Vex V2 is ${LABEL}.` }),
-    h('p', { class: 'lead', text: 'Lost your main key? Your recovery kit can propose a new main key. It takes effect 48 hours after the proposal; the current main key can cancel it during that time. After 48 hours anyone can finalize it.' }));
+  root.append(h('h2', { text: 'Recovery' }), h('p', { class: 'lead', text: 'Lost your main key? Your recovery kit can propose a new main key. It takes effect 48 hours after the proposal; the current main key can cancel it during that time. After 48 hours anyone can finalize it.' }));
   if (!v2Ready()) { root.append(h('div', { class: 'note warn', text: `V2 vaults are not deployed yet on ${chain().name}.` })); return; }
 
   const f = stepBox('FINALIZE', 'Check or finalize a pending recovery', 'Anyone may finalize once the 48 hours have passed.');

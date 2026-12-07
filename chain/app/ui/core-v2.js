@@ -13,7 +13,6 @@ import {
   signingLock, explorerLink,
 } from './core.js';
 
-export const LABEL = 'experimental · not audited · testnet only';
 export const ECDSA_NOTE = 'Guardians are ordinary wallets (ECDSA keys), not post-quantum. Any 2 of the 3 can propose a new main key; '
   + 'it takes effect only 48 hours later, and your main key can cancel it during that time. Choose people or devices you trust, '
   + 'and keep using your main key at least every few days so you would notice a proposal.';

@@ -9,7 +9,7 @@ import { ROLES_KEPT } from '../lib/roles-view.js';
 import { state, emit, h, cs, errText, stepBox, progressBar, deriveInWorker, waitClick } from './core.js';
 import { renderRoleSettings } from './roles-settings.js';
 import {
-  LABEL, ECDSA_NOTE, CLEARS_PENDING, isV2, v2Session, readV2Info, pendingStatus, sealStep, saveMainKit, saveRecoveryKit,
+  ECDSA_NOTE, CLEARS_PENDING, isV2, v2Session, readV2Info, pendingStatus, sealStep, saveMainKit, saveRecoveryKit,
   registerStep, runActionV2,
 } from './core-v2.js';
 
@@ -103,8 +103,7 @@ async function rotateMain(parent, ctx) {
 
 export function renderSettings(root, ctx) {
   const s = state.session;
-  root.append(h('h2', { text: 'Settings' }), h('div', { class: 'note warn', text: `Vex V2 is ${LABEL}.` }),
-    h('p', { class: 'lead', text: 'Each change below is one main-key action. New key kits are downloaded before anything is sent.' }));
+  root.append(h('h2', { text: 'Settings' }), h('p', { class: 'lead', text: 'Each change below is one main-key action. New key kits are downloaded before anything is sent.' }));
   if (!isV2(s)) { root.append(h('div', { class: 'note bad', text: 'Open a V2 vault with its main kit first.' })); return; }
   if (s.retired) { root.append(h('div', { class: 'note bad', text: s.retired })); return; }
   if (pendingStatus(s.info).pending) root.append(h('div', { class: 'note warn', text: `A recovery proposal is pending. ${CLEARS_PENDING.replace('This also', 'Each change below also')}` }));

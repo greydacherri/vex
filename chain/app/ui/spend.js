@@ -8,7 +8,7 @@ import { detectRoles, fmtAmount, tokenLabel, maxSpendable, parseTokenAmount, age
 import { formatUnits, isZeroAddress } from '../lib/units.js';
 import { chainNow } from '../lib/v2view.js';
 import { state, h, chain, rpcUrl, cs, errText, stepBox, ensureAccount, explorerLink, waitClick } from './core.js';
-import { LABEL, v2Ready } from './core-v2.js';
+import { v2Ready } from './core-v2.js';
 import { ROLE_PLAIN, loadRoles, roleMetas, dailyTable, agentRows, dl, resetText } from './roles-common.js';
 
 const balanceOf = async (vault, token) => (isZeroAddress(token)
@@ -31,8 +31,7 @@ function rolesSummary(roles) {
 }
 
 export function renderSpend(root, ctx) {
-  root.append(h('h2', { text: 'Spend (daily key / agent)' }), h('div', { class: 'note warn', text: `Vex V2 is ${LABEL}.` }),
-    h('p', { class: 'lead', text: 'For the daily key or an agent of a V2 vault: an ordinary wallet that the main key allowed to spend up to a limit per token per UTC day. No main kit is needed; your wallet signs and pays the gas.' }),
+  root.append(h('h2', { text: 'Spend (daily key / agent)' }), h('p', { class: 'lead', text: 'For the daily key or an agent of a V2 vault: an ordinary wallet that the main key allowed to spend up to a limit per token per UTC day. No main kit is needed; your wallet signs and pays the gas.' }),
     h('div', { class: 'note warn', text: ROLE_NOTICE.all }));
   if (!v2Ready()) { root.append(h('div', { class: 'note warn', text: `V2 vaults are not deployed yet on ${chain().name}.` })); return; }
 

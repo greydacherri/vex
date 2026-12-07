@@ -9,7 +9,7 @@ import {
   saveKitStep, kitFilename, passwordPair, deployVault, runAction, waitClick,
 } from './core.js';
 import { readVaultV2 } from '../lib/vault-v2.js';
-import { LABEL, v2Ready, v2Session } from './core-v2.js';
+import { v2Ready, v2Session } from './core-v2.js';
 import { newV2Vault, deployV2 } from './create-v2.js';
 
 /** Steps shared by both: generate + derive a fresh key, then seal and save its kit. */
@@ -187,7 +187,7 @@ export function renderMigrate(root, ctx) {
 /** "Create a V2 vault and move everything there" (default where V2 is deployed) or a new stage-1 vault. */
 async function chooseDestination(root) {
   if (!v2Ready()) return false;
-  const s = stepBox('DESTINATION', 'Where to move', 'A V2 vault has a post-quantum main key (ML-DSA-65, no leaf limit) and a separate recovery key. V2 is ' + LABEL + '.');
+  const s = stepBox('DESTINATION', 'Where to move', 'A V2 vault has a post-quantum main key (ML-DSA-65, no leaf limit) and a separate recovery key.');
   const v2 = h('input', { type: 'radio', name: 'dest', checked: true });
   const v1 = h('input', { type: 'radio', name: 'dest' });
   const go = h('button', { class: 'pill', type: 'button', text: 'Continue' });

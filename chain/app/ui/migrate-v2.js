@@ -5,13 +5,12 @@ import { KIND_V2 } from '../lib/abi.js';
 import { getBalance, tokenInfo } from '../lib/vault.js';
 import { formatUnits, formatTokenAmount } from '../lib/units.js';
 import { state, emit, h, chain, rpcUrl, errText, stepBox, waitClick } from './core.js';
-import { LABEL, v2Session, readV2Info, pendingStatus, runActionV2, noPendingRecovery } from './core-v2.js';
+import { v2Session, readV2Info, pendingStatus, runActionV2, noPendingRecovery } from './core-v2.js';
 import { newV2Vault, deployV2 } from './create-v2.js';
 import { parseTokens } from './keys.js';
 
 export function renderMigrateV2(root, ctx) {
-  root.append(h('h2', { text: 'Migrate' }), h('div', { class: 'note warn', text: `Vex V2 is ${LABEL}.` }),
-    h('p', { class: 'lead', text: 'Move all ETH and the listed tokens to a brand-new V2 vault with fresh main and recovery keys. One main-key action.' }));
+  root.append(h('h2', { text: 'Migrate' }), h('p', { class: 'lead', text: 'Move all ETH and the listed tokens to a brand-new V2 vault with fresh main and recovery keys. One main-key action.' }));
   const old = state.session;
   if (old.retired) { root.append(h('div', { class: 'note bad', text: old.retired })); return; }
   (async () => {

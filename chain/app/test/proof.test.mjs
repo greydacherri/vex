@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { renderAll, LABEL, START, END, assertCleanGasText } from '../../scripts/render-proof.mjs';
+import { renderAll, START, END, assertCleanGasText } from '../../scripts/render-proof.mjs';
 
 const norm = (s) => s.replace(/\r\n/g, '\n');
 
@@ -44,14 +44,12 @@ test('every deployment file and gas figure appears in the rendered docs', async 
     assert.ok(t.indexOf('`finalizeRecovery` (after 48 h)') < s3, `${u.pathname}: stage-2 rows above the stage-3 heading`);
   }
   assert.equal(PROOF.vendored.verifier.commit, '088fee22dcacfc788fbf79bcc1b62daf4f26a5cf');
-  assert.equal(PROOF.label, LABEL);
 });
 
-test('undeployed testnets are labelled not deployed and the contracts carry the testnet label', () => {
+test('undeployed testnets are labelled not deployed', () => {
   const p = new URL('../../../README.md', import.meta.url);
   const text = norm(readFileSync(p, 'utf8'));
   const region = text.slice(text.indexOf(START), text.indexOf(END));
-  assert.match(region, /Experimental \u00b7 not audited \u00b7 testnet only/);
   assert.match(region, /Local reference deployment \(anvil, deterministic\)/);
   for (const id of [46630, 84532]) {
     if (!readdirSync(new URL('../../deployments/', import.meta.url)).includes(`${id}.json`)) {

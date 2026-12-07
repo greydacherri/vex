@@ -9,7 +9,6 @@ const row = (k, v) => [h('dt', { text: k }), h('dd', { class: 'mono', text: v })
 
 export function renderDocs(root) {
   root.append(h('h2', { text: 'Docs' }),
-    note('warn', PROOF.label.charAt(0).toUpperCase() + PROOF.label.slice(1) + '.'),
     h('p', { class: 'lead', text: 'A vault whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree, w=16, height 10, keccak256, 1024 one-time leaves), designed to resist quantum attacks on ECDSA. It releases ETH and ERC-20 tokens only against such a signature. No admin, owner, proxy or upgrade function; the verifier is fixed at creation.' }));
 
   const dep = stepBox('DEPLOYMENTS', 'Contracts and code hashes', 'Code hash is keccak256 of the deployed runtime code. Compare it with what you see on a block explorer.');
@@ -66,6 +65,6 @@ export function renderDocs(root) {
     + 'A vault address is valid only on the network it was made on (the chain ID is part of the address); never use a kit on another network. '
     + 'A signed action that never landed stays executable by anyone until the vault nonce moves; to cancel it, perform any other action. '
     + 'When rotating or migrating, keep every new kit until the vault shows its key. '
-    + 'Keep the newest key kit and its password backed up in more than one place: a stage-1 vault has no recovery. Rotate before the leaves run out. Use throwaway testnet funds only.');
+    + 'Keep the newest key kit and its password backed up in more than one place: a stage-1 vault has no recovery. Rotate before the leaves run out.');
   root.append(dep.box, gas.box, v2.box, roles.box, sec.box);
 }

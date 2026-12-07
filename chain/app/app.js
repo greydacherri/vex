@@ -12,7 +12,7 @@ import { renderDeposit, renderWithdraw } from './ui/funds.js';
 import { renderRotate, renderMigrate } from './ui/keys.js';
 import { renderScan } from './ui/scan.js';
 import { renderDocs } from './ui/docs.js';
-import { isV2, readV2Info, pendingStatus, LABEL } from './ui/core-v2.js';
+import { isV2, readV2Info, pendingStatus } from './ui/core-v2.js';
 import { renderSettings, renderCancel } from './ui/settings.js';
 import { renderUnfreeze, FROZEN_TEXT } from './ui/roles-settings.js';
 import { renderSpend } from './ui/spend.js';
@@ -110,7 +110,6 @@ function renderVaultbarV2(bar, s) {
     kv('Nonce', i ? String(i.nonce) : '…'),
     kv('Frozen', i ? (i.frozen === null ? 'n/a' : i.frozen ? 'YES (sentinel)' : 'no') : '…'),
     kv('Roles', i ? (i.roles == null ? 'n/a' : rolesActiveText(i.roles) || 'none') : '…'),
-    h('div', { class: 'kv wide' }, h('span', { class: 'mono-l', text: LABEL })),
   );
   bar.classList.toggle('hot', !s.retired);
   if (s.retired) bar.append(h('div', { class: 'kv wide' }, h('div', { class: 'note bad', text: s.retired })));

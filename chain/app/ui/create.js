@@ -6,7 +6,7 @@ import {
   state, emit, h, chain, net, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker,
   saveKitStep, kitFilename, passwordPair, deployVault, waitClick,
 } from './core.js';
-import { LABEL, v2Ready } from './core-v2.js';
+import { v2Ready } from './core-v2.js';
 import { renderCreateV2 } from './create-v2.js';
 
 /** Create: a V2 vault by default (where deployed); the stage-1 vault stays available. */
@@ -16,7 +16,7 @@ export function renderCreate(root, ctx) {
   const v1 = h('button', { class: 'pill ghost sm', type: 'button', text: 'Stage-1 vault' });
   const body = h('div');
   root.append(h('div', { class: 'btns' }, v2, v1),
-    h('p', { class: 'mono-l', text: `V2: post-quantum main key (ML-DSA-65) + offline recovery key + optional guardians. ${LABEL}. Stage-1: one hash-based key with 1024 one-time uses, no recovery.` }), body);
+    h('p', { class: 'mono-l', text: `V2: post-quantum main key (ML-DSA-65) + offline recovery key + optional guardians. Stage-1: one hash-based key with 1024 one-time uses, no recovery.` }), body);
   const pick = (isV2) => {
     v2.className = `pill sm${isV2 ? '' : ' ghost'}`;
     v1.className = `pill sm${isV2 ? ' ghost' : ''}`;
