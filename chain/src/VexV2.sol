@@ -5,12 +5,14 @@ import {IMlDsa65Verifier} from "./interfaces/IMlDsa65Verifier.sol";
 import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 
 /// @title VexV2
-/// @notice A vault whose main key is ML-DSA-65 (FIPS 204, pure, empty context), with a WOTS+ Merkle recovery key and
+/// @notice A vault whose main key is ML-DSA-65 (FIPS 204, pure, context "VEX_V2"), with a WOTS+ Merkle recovery key and
 /// optional 2-of-3 guardians that can replace the main key after a 48-hour delay the main key can cancel.
 ///
 /// MAIN KEY. Each action is authorised by one main-key signature over the 32-byte digest
 ///   keccak256(abi.encode(keccak256("VEX_V2_ACTION"), block.chainid, address(this), nonce, uint8 kind, keccak256(params)))
-/// and the caller supplies the 1952-byte public key, which must hash to `mainKeyHash` (keccak256(pk)). ML-DSA is
+/// signed as ML-DSA with the context string "VEX_V2" (FIPS 204 M' = 0x00 || 6 || "VEX_V2" || digest), so a main-key
+/// signature is never valid for another protocol or an empty-context API, nor theirs here. The caller supplies the
+/// 1952-byte public key, which must hash to `mainKeyHash` (keccak256(pk)). ML-DSA is
 /// stateless: the key signs any number of actions; replay is prevented by the nonce alone. A signed action that
 /// never landed stays executable until another action uses that nonce: to cancel it, sign and submit any other action
 /// (for example CancelRecovery, which is harmless when nothing is pending).
@@ -19,7 +21,7 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 ///   0 TransferETH(address to, uint256 amount)
 ///   1 TransferERC20(address token, address to, uint256 amount)
 ///   2 RotateMain(bytes32 newMainKeyHash)       the new key must be registered in the ML-DSA verifier, non-zero and
-///                                              different from the current main key; clears recovery (*)
+///                                              never a main key of this vault before; clears recovery (*)
 ///   3 Migrate(address newVault, address[] tokens)  leaves a pending proposal in place (the app cancels first)
 ///   4 SetRecovery(bytes32 pubSeed, bytes32 root)  non-zero, never installed in this vault before; new leaf epoch;
 ///                                              clears recovery (*)
@@ -67,16 +69,25 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 /// agent address starts at zero. A stolen agent key can send up to its limit per day, of its token, to its listed
 /// recipients only, until it expires or the main key revokes it.
 ///
-/// RECOVERY. A proposal names a new main key hash (registered, non-zero, not the current main key) and becomes
+/// MAIN KEY HISTORY. Every main key ever installed (constructor, RotateMain, finalizeRecovery) is recorded in
+/// `usedMainKey`, and no action or proposal can install one of them again (SameKey for the current one, KeyAlreadyUsed
+/// for an earlier one). `nonce` never goes back, so without this a signature an earlier main key made for a nonce not
+/// yet reached would become valid again the day the vault returned to that key.
+///
+/// RECOVERY. A proposal names a new main key hash (registered, non-zero, never a main key of this vault) and becomes
 /// final from `eta = proposal time + RECOVERY_DELAY` on; until finalizeRecovery lands, the main key can cancel it.
 /// At most one proposal is pending at a time. Proposals come from:
 ///   1 the recovery key: one WOTS+ signature (stage-1 parameters, 2496 bytes) over
 ///       keccak256(abi.encode(keccak256("VEX_V2_RECOVERY"), block.chainid, address(this), recoveryNonce, newMainKeyHash))
 ///     consuming one leaf of the current recovery key (used-leaf bitmap per `recoveryEpoch`, no last-leaf rule: when
-///     the leaves run out, the main key installs a new recovery key) and incrementing `recoveryNonce`. A recovery
-///     signature that never landed (for example the proposal reverted with RecoveryPending) stays valid while its leaf
-///     is unused and `recoveryNonce` is unchanged: clients must treat a leaf as burned once its signature has left
-///     the device;
+///     the leaves run out, the main key installs a new recovery key) and incrementing `recoveryNonce`. A valid
+///     signature on an unused leaf always burns that leaf and the nonce, also when the proposal itself cannot be
+///     made (a proposal is already pending, or the named key is unregistered, zero, the current or an earlier main
+///     key): the call then returns without a proposal and emits RecoveryRejected. A WOTS+ leaf must never sign two
+///     different digests, and a signature that reached the chain is public, so it is spent once it is seen. Only a
+///     call that reverts (wrong length, invalid signature, used leaf, out of gas) leaves the leaf as it was: clients
+///     must still treat a leaf as burned once its signature has left the device, and only ever re-send that same
+///     signature;
 ///   2 guardians: ordinary addresses calling approveRecovery(newMainKeyHash); approvals are recorded per
 ///     (guardianEpoch, newMainKeyHash) as a bitmask, and the second distinct guardian's approval creates the proposal.
 ///     `guardianEpoch` moves on RotateMain, SetRecovery, SetGuardians, CancelRecovery and finalizeRecovery, so older
@@ -124,6 +135,8 @@ contract VexV2 {
 
     bytes32 internal constant ACTION_TYPEHASH = keccak256("VEX_V2_ACTION");
     bytes32 internal constant RECOVERY_TYPEHASH = keccak256("VEX_V2_RECOVERY");
+    /// @dev ML-DSA context string (FIPS 204 ctx) of every main-key signature.
+    bytes internal constant MAIN_KEY_CONTEXT = "VEX_V2";
 
     struct AgentPolicy {
         address token; // address(0) = ETH
@@ -183,11 +196,17 @@ contract VexV2 {
     address[] internal _agents;
     /// @dev Spent amounts: agent address => token => day (block.timestamp / 1 days) => amount.
     mapping(address agent => mapping(address token => mapping(uint256 day => uint256))) internal _agentSpent;
+    /// @notice Every main key ever installed in this vault, by keccak256(pk); none of them can be installed again.
+    /// (Declared last so the slots of the state above stay where they were.)
+    mapping(bytes32 => bool) public usedMainKey;
 
     event Executed(uint256 indexed nonce, uint8 kind);
     event MainKeyRotated(bytes32 newMainKeyHash);
     event Migrated(address newVault);
     event RecoveryProposed(bytes32 newMainKeyHash, uint64 eta, uint8 source);
+    /// @notice A valid recovery-key signature burned `leaf` but made no proposal (see RECOVERY). `reason` is the
+    /// selector of the error the proposal met: RecoveryPending, KeyNotRegistered, SameKey or KeyAlreadyUsed.
+    event RecoveryRejected(bytes32 newMainKeyHash, uint256 leaf, bytes4 reason);
     event RecoveryCancelled(bytes32 newMainKeyHash);
     event RecoveryFinalized(bytes32 newMainKeyHash);
     event GuardianApproved(address guardian, bytes32 newMainKeyHash);
@@ -243,6 +262,7 @@ contract VexV2 {
         // A vault whose main key cannot sign would hold funds no one can move until recovery: refuse it up front.
         if (mainKeyHash_ == bytes32(0) || !ml.isRegistered(mainKeyHash_)) revert KeyNotRegistered();
         mainKeyHash = mainKeyHash_;
+        usedMainKey[mainKeyHash_] = true;
         _setRecovery(recPubSeed_, recRoot_);
         _checkGuardians(guardians_);
         guardians = guardians_;
@@ -319,7 +339,8 @@ contract VexV2 {
         // 1. Checks: the presented key is the main key, and it signed this action at this nonce.
         if (keccak256(pk) != mainKeyHash) revert WrongKey();
         uint256 n = nonce;
-        if (sig.length != SIG_BYTES || !mlDsaVerifier.verify(pk, _digest(n, kind, params), sig)) {
+        if (sig.length != SIG_BYTES) revert InvalidSignature();
+        if (!mlDsaVerifier.verifyWithContext(pk, MAIN_KEY_CONTEXT, _digest(n, kind, params), sig)) {
             revert InvalidSignature();
         }
 
@@ -338,6 +359,7 @@ contract VexV2 {
             bytes32 newHash = abi.decode(params, (bytes32));
             _checkNewMainKey(newHash); // reverts the whole call: nonce untouched
             mainKeyHash = newHash;
+            usedMainKey[newHash] = true;
             emit MainKeyRotated(newHash);
             _clearRecovery(); // a later finalize must not silently overwrite this rotation
         } else if (kind == MIGRATE) {
@@ -458,11 +480,10 @@ contract VexV2 {
     // ------------------------------------------------------------------ recovery
 
     /// @notice Propose `newMainKeyHash` with a recovery-key signature over recoveryDigest(newMainKeyHash).
-    /// Consumes one recovery leaf and the current recovery nonce. Anyone may submit the signature.
+    /// A valid signature on an unused leaf consumes that leaf and the current recovery nonce whether or not the
+    /// proposal can be made (see RECOVERY); when it cannot, nothing else changes and RecoveryRejected is emitted.
+    /// Anyone may submit the signature.
     function proposeRecovery(bytes32 newMainKeyHash, bytes calldata wotsSig) external {
-        if (pending.eta != 0) revert RecoveryPending();
-        _checkNewMainKey(newMainKeyHash);
-
         uint256 rn = recoveryNonce;
         if (wotsSig.length != WOTS_SIG_BYTES) revert InvalidSignature();
         // Trust only `ok`; the leaf index is meaningful only when ok is true.
@@ -475,8 +496,15 @@ contract VexV2 {
         uint256 bits = recUsedBitmap[word];
         if (bits & bit != 0) revert LeafUsed(leaf);
 
+        // The signature is valid and now public: burn its leaf before anything can stop the proposal.
         recUsedBitmap[word] = bits | bit;
         recoveryNonce = rn + 1;
+
+        bytes4 reason = pending.eta != 0 ? RecoveryPending.selector : _newMainKeyError(newMainKeyHash);
+        if (reason != bytes4(0)) {
+            emit RecoveryRejected(newMainKeyHash, leaf, reason);
+            return;
+        }
         _propose(newMainKeyHash, SOURCE_RECOVERY_KEY);
     }
 
@@ -509,6 +537,7 @@ contract VexV2 {
         delete pending;
         guardianEpoch += 1; // approvals for older proposals no longer count
         mainKeyHash = p.newMainKeyHash;
+        usedMainKey[p.newMainKeyHash] = true;
         emit RecoveryFinalized(p.newMainKeyHash);
     }
 
@@ -565,10 +594,21 @@ contract VexV2 {
         revert NotGuardian();
     }
 
-    /// @dev A proposed main key must be registered (so it can sign), non-zero and not the current key.
+    /// @dev A proposed main key must be registered (so it can sign), non-zero, not the current key and never a main
+    /// key of this vault before.
     function _checkNewMainKey(bytes32 h) internal view {
-        if (h == bytes32(0) || !mlDsaVerifier.isRegistered(h)) revert KeyNotRegistered();
-        if (h == mainKeyHash) revert SameKey();
+        bytes4 e = _newMainKeyError(h);
+        if (e == KeyNotRegistered.selector) revert KeyNotRegistered();
+        if (e == SameKey.selector) revert SameKey();
+        if (e == KeyAlreadyUsed.selector) revert KeyAlreadyUsed();
+    }
+
+    /// @dev The error _checkNewMainKey raises for `h`, or bytes4(0) when `h` may become the main key.
+    function _newMainKeyError(bytes32 h) internal view returns (bytes4) {
+        if (h == bytes32(0) || !mlDsaVerifier.isRegistered(h)) return KeyNotRegistered.selector;
+        if (h == mainKeyHash) return SameKey.selector;
+        if (usedMainKey[h]) return KeyAlreadyUsed.selector;
+        return bytes4(0);
     }
 
     /// @dev All zero (disabled), or three distinct non-zero addresses.

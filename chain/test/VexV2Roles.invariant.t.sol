@@ -56,8 +56,8 @@ contract RolesHandler is Test {
 
     VexV2 public immutable vault;
     MockERC20 public immutable token;
-    bytes[2] internal pk; // main, next
-    bytes32[2] public keyHash;
+    bytes[] internal pk; // the first main key, then the keys recovery moves to, in order (a key never comes back)
+    bytes32[] public keyHash;
     bytes internal sig = new bytes(3309); // any 3309 bytes: the test verifier checks the key and the length only
     address[3] internal recipients = [ALICE, BOB, CAROL];
 
@@ -119,12 +119,12 @@ contract RolesHandler is Test {
     uint256 public finalizedWhileFrozen;
     uint256 public dayChanges;
 
-    constructor(VexV2 v, MockERC20 t, bytes[2] memory pks) {
+    constructor(VexV2 v, MockERC20 t, bytes[] memory pks) {
         vault = v;
         token = t;
-        for (uint256 i; i < 2; ++i) {
-            pk[i] = pks[i];
-            keyHash[i] = keccak256(pks[i]);
+        for (uint256 i; i < pks.length; ++i) {
+            pk.push(pks[i]);
+            keyHash.push(keccak256(pks[i]));
         }
         // Every run starts with live roles: sentinel S1, daily key D1, agent 0 on TOKEN and agent 1 on ETH (expiring
         // in four days).
@@ -414,10 +414,11 @@ contract RolesHandler is Test {
 
     // ------------------------------------------------------------------ recovery (guardians)
 
-    /// @dev G1 and G2 approve the other main key; the second approval creates the proposal (frozen or not).
+    /// @dev G1 and G2 approve the next main key (never an earlier one: those can never come back); the second
+    /// approval creates the proposal (frozen or not).
     function propose() external checked {
-        if (mPending) return;
-        bytes32 h = keyHash[1 - mKey];
+        if (mPending || mKey + 1 >= pk.length) return;
+        bytes32 h = keyHash[mKey + 1];
         vm.prank(G1);
         try vault.approveRecovery(h) {}
         catch {
@@ -427,7 +428,7 @@ contract RolesHandler is Test {
         try vault.approveRecovery(h) {
             mPending = true;
             mEta = _now() + DELAY;
-            mTarget = 1 - mKey;
+            mTarget = mKey + 1;
         } catch {
             violations++;
         }
@@ -689,11 +690,12 @@ contract VexV2RolesInvariantTest is Test {
         vm.warp(1_700_000_000);
         AcceptRegisteredMlDsa ml = new AcceptRegisteredMlDsa();
         WotsMerkleVerifier wots = new WotsMerkleVerifier();
-        bytes[2] memory pks = [new bytes(1952), new bytes(1952)];
-        pks[0][0] = 0x01;
-        pks[1][0] = 0x02;
-        ml.register(pks[0]);
-        ml.register(pks[1]);
+        bytes[] memory pks = new bytes[](40);
+        for (uint256 i; i < pks.length; ++i) {
+            pks[i] = new bytes(1952);
+            pks[i][0] = bytes1(uint8(i + 1));
+            ml.register(pks[i]);
+        }
 
         uint32[] memory leaves = new uint32[](1);
         SparseWotsTree rec = new SparseWotsTree(keccak256("roles invariant recovery seed"), leaves);

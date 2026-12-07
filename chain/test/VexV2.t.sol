@@ -606,7 +606,7 @@ contract VexV2Test is Test, MlDsaFixtures, TxGas {
         // A registered key with a valid signature over the exact current digest.
         FixtureCase memory byNext = _fixtureCase("eth_transfer_by_next");
         assertEq(byNext.digest, c.digest);
-        assertTrue(ml.verify(pkNext, byNext.digest, byNext.sig), "the signature itself is valid");
+        assertTrue(ml.verifyWithContext(pkNext, "VEX_V2", byNext.digest, byNext.sig), "the signature itself is valid");
         vm.expectRevert(VexV2.WrongKey.selector);
         vault.execute(c.kind, c.params, pkNext, byNext.sig);
         // Unregistered key, truncated / extended / empty / bit-flipped main key.
@@ -792,36 +792,77 @@ contract VexV2Test is Test, MlDsaFixtures, TxGas {
         assertEq(vault.mainKeyHash(), hNext);
     }
 
-    function test_proposeToBadKeyReverts() public {
+    /// @dev A valid recovery signature that names a key the vault cannot take makes no proposal, but its leaf (now
+    /// public) and the recovery nonce are spent: RecoveryRejected reports the leaf and the reason. The same
+    /// signature can never be used again.
+    function test_proposeToBadKeyIsRejectedAndBurnsLeaf() public {
         bytes32[3] memory bad = [hUnreg, bytes32(0), hMain];
         bytes4[3] memory errs =
             [VexV2.KeyNotRegistered.selector, VexV2.KeyNotRegistered.selector, VexV2.SameKey.selector];
         for (uint256 i; i < 3; ++i) {
-            bytes memory sig = _recSig(rec0, 0, bad[i]); // a valid recovery signature over that very key
-            vm.expectRevert(errs[i]);
+            bytes memory sig = _recSig(rec0, uint32(i), bad[i]); // a valid recovery signature over that very key
+            vm.expectEmit(false, false, false, true, address(vault));
+            emit VexV2.RecoveryRejected(bad[i], i, errs[i]);
+            vault.proposeRecovery(bad[i], sig);
+            assertEq(vault.recoveryNonce(), i + 1);
+            assertTrue(vault.isRecoveryLeafUsed(i), "a public signature's leaf is burned");
+            vm.expectRevert(VexV2.InvalidSignature.selector); // the nonce it signed is gone
             vault.proposeRecovery(bad[i], sig);
         }
-        assertEq(vault.recoveryNonce(), 0);
-        assertFalse(vault.isRecoveryLeafUsed(0));
         _assertNoPending();
+        // The next leaf still proposes normally.
+        _propose(3, hNext);
+        _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
     }
 
-    function test_secondProposalWhilePendingReverts() public {
+    function test_secondProposalWhilePendingIsRejectedAndBurnsLeaf() public {
         _propose(0, hNext);
         bytes memory sig = _recSig(rec0, 1, hThird);
-        vm.expectRevert(VexV2.RecoveryPending.selector);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit VexV2.RecoveryRejected(hThird, 1, VexV2.RecoveryPending.selector);
         vault.proposeRecovery(hThird, sig);
-        sig = _recSig(rec0, 1, hNext);
-        vm.expectRevert(VexV2.RecoveryPending.selector);
-        vault.proposeRecovery(hNext, sig);
+        assertEq(vault.recoveryNonce(), 2);
+        assertTrue(vault.isRecoveryLeafUsed(1));
+        // Re-sending it changes nothing more: its nonce is gone.
+        vm.expectRevert(VexV2.InvalidSignature.selector);
+        vault.proposeRecovery(hThird, sig);
         // Guardians cannot open (or pre-approve) a second one either.
         vm.prank(G1);
         vm.expectRevert(VexV2.RecoveryPending.selector);
         vault.approveRecovery(hThird);
         assertEq(vault.approvals(0, hThird), 0);
-        assertEq(vault.recoveryNonce(), 1);
-        assertFalse(vault.isRecoveryLeafUsed(1));
         _assertPending(hNext, uint64(T0) + DELAY, SOURCE_RECOVERY_KEY);
+    }
+
+    /// @dev Once replaced, a main key can never come back: not by recovery (rejected, leaf spent) nor by guardians.
+    function test_earlierMainKeyCannotReturn() public {
+        assertTrue(vault.usedMainKey(hMain));
+        assertFalse(vault.usedMainKey(hNext));
+        _propose(0, hNext);
+        vm.warp(T0 + DELAY);
+        vault.finalizeRecovery();
+        assertEq(vault.mainKeyHash(), hNext);
+        assertTrue(vault.usedMainKey(hNext));
+
+        bytes memory sig = _recSig(rec0, 1, hMain);
+        vm.expectEmit(false, false, false, true, address(vault));
+        emit VexV2.RecoveryRejected(hMain, 1, VexV2.KeyAlreadyUsed.selector);
+        vault.proposeRecovery(hMain, sig);
+        _assertNoPending();
+
+        _approve(G1, hThird); // an unrelated approval is fine
+        vm.prank(G2);
+        vm.expectRevert(VexV2.KeyAlreadyUsed.selector);
+        vault.approveRecovery(hMain);
+        assertEq(vault.mainKeyHash(), hNext);
+    }
+
+    /// @dev A main-key signature made with the empty ML-DSA context (valid as such) is refused by the vault, which
+    /// verifies with the context "VEX_V2" only.
+    function test_emptyContextSignatureRefused() public {
+        FixtureCase memory c = _case("eth_transfer", TRANSFER_ETH, _ethParams(FIX_ALICE, 1.5 ether));
+        assertTrue(ml.verifyWithContext(_pk(c.key), "VEX_V2", c.digest, c.sig), "fixture signs with the context");
+        assertFalse(ml.verify(_pk(c.key), c.digest, c.sig), "and is not an empty-context signature");
     }
 
     function test_proposeBadSignatureReverts() public {
@@ -1510,7 +1551,7 @@ contract VexV2Test is Test, MlDsaFixtures, TxGas {
         _setSentinelAndFreeze();
         FixtureCase memory c = _case("frozen_eth_n1", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether));
         FixtureCase memory byNext = _case("frozen_eth_by_next_n1", TRANSFER_ETH, _ethParams(FIX_ALICE, 1 ether));
-        assertTrue(ml.verify(pkNext, byNext.digest, byNext.sig), "the wrong key's signature itself is valid");
+        assertTrue(ml.verifyWithContext(pkNext, "VEX_V2", byNext.digest, byNext.sig), "the wrong key's signature itself is valid");
 
         bytes[4] memory pks = [pkNext, pkUnreg, bytes(""), pkMain];
         bytes[4] memory sigs = [byNext.sig, c.sig, c.sig, _flip(c.sig, 8 * 100)];

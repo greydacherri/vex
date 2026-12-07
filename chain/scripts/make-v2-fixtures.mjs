@@ -18,14 +18,14 @@
 //
 // which the tests compare with vault.recoveryDigest(...).
 //
-// Signing is deterministic (app/lib/mldsa.js: pure ML-DSA-65, empty context), so the output is reproducible byte
+// Signing is deterministic (app/lib/mldsa.js signAction: pure ML-DSA-65, context "VEX_V2"), so the output is reproducible byte
 // for byte. Usage: node chain/scripts/make-v2-fixtures.mjs
 //
 // Extending (later tasks): add a key to KEYS and/or a case to CASES. A case names its signing key, the vault nonce
 // it is signed at, the kind and the params; its name is the JSON key the tests read (.cases.<name>.*).
 import { writeFileSync } from 'node:fs';
 import { keccak_256 } from '../app/vendor/noble-hashes/sha3.js';
-import { keygen, sign, verify, keyHash } from '../app/lib/mldsa.js';
+import { keygen, signAction as sign, verifyAction as verify, keyHash } from '../app/lib/mldsa.js';
 
 // ── Fixed environment (must match VexV2.t.sol) ───────────────────────────────────────────────
 const CHAIN_ID = 46630n;
@@ -406,7 +406,7 @@ for (const [name, r] of Object.entries(RECOVERY_DIGESTS)) {
 }
 
 const common = {
-  generator: 'chain/scripts/make-v2-fixtures.mjs (app/lib/mldsa.js: pure ML-DSA-65, empty context, deterministic)',
+  generator: 'chain/scripts/make-v2-fixtures.mjs (app/lib/mldsa.js signAction: pure ML-DSA-65, context "VEX_V2", deterministic)',
   digest: 'keccak256(abi.encode(keccak256("VEX_V2_ACTION"), chainId, vault, nonce, uint8 kind, keccak256(params)))',
   seeds: 'keccak256("VEX-V2-TEST-KEY-<name>") (FIPS 204 KeyGen seed xi)',
   chainId: Number(CHAIN_ID),

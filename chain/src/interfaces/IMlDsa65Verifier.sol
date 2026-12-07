@@ -14,4 +14,13 @@ interface IMlDsa65Verifier {
     /// @notice ML-DSA-65.Verify(pk, digest, sig) with the empty context, the message being the 32 digest bytes.
     /// @return False, never a revert, for wrong lengths, an unregistered key or an invalid signature.
     function verify(bytes calldata pk, bytes32 digest, bytes calldata sig) external view returns (bool);
+
+    /// @notice ML-DSA-65.Verify(pk, digest, sig) with the context string `ctx` (FIPS 204: M' = 0x00 || |ctx| || ctx ||
+    /// digest), the message being the 32 digest bytes.
+    /// @return False, never a revert, for wrong lengths, a context over 255 bytes, an unregistered key or an invalid
+    /// signature.
+    function verifyWithContext(bytes calldata pk, bytes calldata ctx, bytes32 digest, bytes calldata sig)
+        external
+        view
+        returns (bool);
 }

@@ -44,6 +44,29 @@ contract RejectingReceiver {
     }
 }
 
+/// @dev A receiver whose receive() does a fixed amount of work (about 300k gas), so a call given too little gas
+/// runs out of gas inside it.
+contract GasBurner {
+    uint256 internal sink;
+
+    receive() external payable {
+        uint256 x;
+        for (uint256 i; i < 3000; ++i) x = uint256(keccak256(abi.encode(x, i)));
+        sink = x;
+    }
+}
+
+/// @dev A receiver that needs far more than ACTION_GAS.
+contract HeavyReceiver {
+    uint256 internal sink;
+
+    receive() external payable {
+        uint256 x;
+        for (uint256 i; i < 40_000; ++i) x = uint256(keccak256(abi.encode(x, i)));
+        sink = x;
+    }
+}
+
 contract VexTest is Test {
     uint256 constant CHAIN = 46630;
     bytes32 constant SEED = keccak256("vex test seed");
@@ -186,40 +209,100 @@ contract VexTest is Test {
         assertEq(token.balanceOf(address(vault)), 75e18);
     }
 
-    function test_transferERC20ToNonContractReverts() public {
-        bytes memory p = abi.encode(address(0xBEEF), alice, 1);
-        bytes memory sig = _sign(tree, vault, 0, TRANSFER_ERC20, p);
-        vm.expectRevert(Vex.TransferFailed.selector);
-        vault.execute(TRANSFER_ERC20, p, sig);
+    /// @dev Executes a signed action that must fail after its signature checked out: the call succeeds, emits
+    /// ActionFailed(TransferFailed), consumes leaf 0 and nonce 0, and leaves the vault's ETH where it was.
+    function _expectFailedAction(uint8 kind, bytes memory p) internal {
+        bytes memory sig = _sign(tree, vault, 0, kind, p);
+        uint256 bal = address(vault).balance;
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit Vex.ActionFailed(0, kind, abi.encodeWithSelector(Vex.TransferFailed.selector));
+        vault.execute(kind, p, sig);
+        assertTrue(vault.isLeafUsed(0), "a public signature's leaf is burned");
+        assertEq(vault.nonce(), 1);
+        assertEq(address(vault).balance, bal);
+        // The same signature can never run again: its nonce is gone (and its leaf too).
+        vm.expectRevert(Vex.InvalidSignature.selector);
+        vault.execute(kind, p, sig);
     }
 
-    function test_transferERC20InsufficientReverts() public {
+    function test_transferERC20ToNonContractFailsAndBurnsLeaf() public {
+        _expectFailedAction(TRANSFER_ERC20, abi.encode(address(0xBEEF), alice, 1));
+    }
+
+    function test_transferERC20InsufficientFailsAndBurnsLeaf() public {
         MockERC20 token = new MockERC20();
-        bytes memory p = abi.encode(address(token), alice, 1);
-        bytes memory sig = _sign(tree, vault, 0, TRANSFER_ERC20, p);
-        vm.expectRevert(Vex.TransferFailed.selector);
-        vault.execute(TRANSFER_ERC20, p, sig);
-        assertFalse(vault.isLeafUsed(0));
-        assertEq(vault.nonce(), 0);
+        _expectFailedAction(TRANSFER_ERC20, abi.encode(address(token), alice, 1));
+        assertEq(token.balanceOf(alice), 0);
     }
 
-    function test_transferMoreThanBalanceReverts() public {
-        bytes memory p = _ethParams(alice, 11 ether);
+    function test_transferMoreThanBalanceFailsAndBurnsLeaf() public {
+        _expectFailedAction(TRANSFER_ETH, _ethParams(alice, 11 ether));
+        assertEq(address(vault).balance, 10 ether);
+        assertEq(alice.balance, 0);
+    }
+
+    function test_transferToRejectingReceiverFailsAndBurnsLeaf() public {
+        RejectingReceiver r = new RejectingReceiver();
+        _expectFailedAction(TRANSFER_ETH, _ethParams(address(r), 1 ether));
+    }
+
+    /// @dev A submitter that gives the call too little gas must not be able to make the action fail and burn its
+    /// leaf. Gas just short of what the receiver's work needs, which a plain "forward what is left" would let run
+    /// out inside the receiver (and the action fail with its leaf spent), reverts InsufficientGas up front: nothing
+    /// is consumed, and with enough gas the same signature works.
+    function test_starvedActionRevertsAndKeepsLeaf() public {
+        GasBurner burner = new GasBurner();
+        bytes memory p = _ethParams(address(burner), 1 ether);
         bytes memory sig = _sign(tree, vault, 0, TRANSFER_ETH, p);
-        vm.expectRevert(Vex.TransferFailed.selector);
-        vault.execute(TRANSFER_ETH, p, sig);
-        // The whole call reverted: nothing consumed.
-        assertEq(vault.nonce(), 0);
+        for (uint256 g = 600_000; g < 2_000_000; g += 200_000) {
+            vm.expectRevert(Vex.InsufficientGas.selector);
+            vault.execute{gas: g}(TRANSFER_ETH, p, sig);
+        }
         assertFalse(vault.isLeafUsed(0));
+        assertEq(vault.nonce(), 0);
+        vault.execute{gas: 2_300_000}(TRANSFER_ETH, p, sig);
+        assertEq(address(burner).balance, 1 ether);
+        assertTrue(vault.isLeafUsed(0));
+    }
+
+    /// @dev The outcome does not depend on the gas sent: a receiver that needs more than ACTION_GAS makes the action
+    /// fail (leaf spent, funds stay) however much gas the submitter adds.
+    function test_actionGasIsFixed() public {
+        HeavyReceiver heavy = new HeavyReceiver();
+        bytes memory p = _ethParams(address(heavy), 1 ether);
+        bytes memory sig = _sign(tree, vault, 0, TRANSFER_ETH, p);
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit Vex.ActionFailed(0, TRANSFER_ETH, abi.encodeWithSelector(Vex.TransferFailed.selector));
+        vault.execute{gas: 15_000_000}(TRANSFER_ETH, p, sig);
+        assertEq(address(heavy).balance, 0);
+        assertEq(address(vault).balance, 10 ether);
+        assertTrue(vault.isLeafUsed(0));
+    }
+
+    function test_runActionIsSelfOnly() public {
+        vm.expectRevert(Vex.NotSelf.selector);
+        vault.runAction(TRANSFER_ETH, _ethParams(alice, 1 ether));
         assertEq(address(vault).balance, 10 ether);
     }
 
-    function test_transferToRejectingReceiverReverts() public {
-        RejectingReceiver r = new RejectingReceiver();
-        bytes memory p = _ethParams(address(r), 1 ether);
-        bytes memory sig = _sign(tree, vault, 0, TRANSFER_ETH, p);
-        vm.expectRevert(Vex.TransferFailed.selector);
-        vault.execute(TRANSFER_ETH, p, sig);
+    function test_zeroKeyRefused() public {
+        vm.expectRevert(Vex.BadKey.selector);
+        new Vex(IPQVerifier(address(verifier)), bytes32(0), keccak256("rt"));
+        vm.expectRevert(Vex.BadKey.selector);
+        new Vex(IPQVerifier(address(verifier)), keccak256("ps"), bytes32(0));
+    }
+
+    /// @dev A RotateKey to a zero key is refused before the signature is even checked, so no leaf (and in particular
+    /// not the last one, which only rotates) is spent on a rotation that cannot happen.
+    function test_rotateToZeroKeyRefusedBeforeVerify() public {
+        bytes memory p = abi.encode(bytes32(0), keccak256("rt2"));
+        bytes memory sig = _sign(tree, vault, 1023, ROTATE_KEY, p);
+        vm.expectRevert(Vex.BadKey.selector);
+        vault.execute(ROTATE_KEY, p, sig);
+        vm.expectRevert(Vex.BadKey.selector);
+        vault.execute(ROTATE_KEY, p, hex"00"); // not even a signature: still BadKey, nothing looked at
+        assertFalse(vault.isLeafUsed(1023));
+        assertEq(vault.nonce(), 0);
     }
 
     function test_unknownKindReverts() public {
@@ -456,13 +539,11 @@ contract VexTest is Test {
         assertEq(vault.nonce(), 1);
     }
 
-    function test_migrateNonContractTokenReverts() public {
+    function test_migrateNonContractTokenFailsAndBurnsLeaf() public {
         address[] memory tokens = new address[](1);
         tokens[0] = address(0xBEEF);
-        bytes memory p = abi.encode(address(0x1234), tokens);
-        bytes memory sig = _sign(tree, vault, 0, MIGRATE, p);
-        vm.expectRevert(Vex.TransferFailed.selector);
-        vault.execute(MIGRATE, p, sig);
+        _expectFailedAction(MIGRATE, abi.encode(address(0x1234), tokens));
+        assertEq(address(0x1234).balance, 0);
     }
 
     // ---------------------------------------------------------------- reentrancy

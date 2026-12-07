@@ -66,7 +66,10 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     address[3] public modelGuardians;
     uint256 public modelRecTree; // index into recTrees
     mapping(uint256 => mapping(uint256 => bool)) public modelLeafUsed; // recovery tree index => leaf => used
+    mapping(bytes32 => bool) public modelUsedMain; // every main key installed so far (none may come back)
     uint256 public violations;
+    uint256 public rejected; // valid recovery signatures that burned a leaf without a proposal
+    uint256 public rotateBackRefused; // RotateMain to an earlier main key, refused
 
     // Coverage counters.
     uint256 public calls;
@@ -94,6 +97,7 @@ contract RecoveryHandler is Test, MlDsaFixtures {
         }
         approvers = [FIX_G1, FIX_G2, FIX_G3, FIX_G4, OUTSIDER];
         ghostMain = v.mainKeyHash();
+        modelUsedMain[ghostMain] = true;
         recTrees.push(rec0);
         recRealLeaves.push(12);
 
@@ -149,7 +153,7 @@ contract RecoveryHandler is Test, MlDsaFixtures {
     }
 
     function _validTarget(bytes32 h) internal view returns (bool) {
-        return h != bytes32(0) && ml.isRegistered(h) && h != ghostMain;
+        return h != bytes32(0) && ml.isRegistered(h) && h != ghostMain && !modelUsedMain[h];
     }
 
     function _isModelGuardian(address a) internal view returns (bool) {
@@ -215,12 +219,22 @@ contract RecoveryHandler is Test, MlDsaFixtures {
         uint256 tree = treeSeed % 8 < 6 ? modelRecTree : uint256(treeSeed) % recTrees.length;
         uint32 leaf = uint32(leafSeed % recRealLeaves[tree]);
         bytes memory sig = recTrees[tree].signLeaf(leaf, _specRecoveryDigest(vault.recoveryNonce(), h));
+        uint256 rnBefore = vault.recoveryNonce();
         try vault.proposeRecovery(h, sig) {
-            if (ghostPending || tree != modelRecTree || modelLeafUsed[tree][leaf] || !_validTarget(h)) violations++;
+            // Only a valid signature of the current key on an unused leaf gets through, and it always burns the leaf.
+            if (tree != modelRecTree || modelLeafUsed[tree][leaf]) violations++;
             modelLeafUsed[tree][leaf] = true;
-            proposed++;
-            _proposalCreated(h);
-        } catch {}
+            if (vault.recoveryNonce() != rnBefore + 1) violations++;
+            if (!ghostPending && _validTarget(h)) {
+                proposed++;
+                _proposalCreated(h);
+            } else {
+                rejected++; // RecoveryRejected: the leaf is spent, nothing else changes (checked by `checked`)
+            }
+        } catch {
+            // Reverting is only right for a former key's signature or a used leaf.
+            if (tree == modelRecTree && !modelLeafUsed[tree][leaf]) violations++;
+        }
     }
 
     /// @dev Forged recovery signature (genuine WOTS signature from another key, or a random well-shaped blob).
@@ -274,6 +288,7 @@ contract RecoveryHandler is Test, MlDsaFixtures {
         try vault.finalizeRecovery() {
             if (!due) violations++;
             ghostMain = ghostTarget;
+            modelUsedMain[ghostMain] = true;
             finalized++;
             finalizedAtOrAfterEta++;
             _clearPending();
@@ -293,6 +308,7 @@ contract RecoveryHandler is Test, MlDsaFixtures {
         bytes memory p = fparams[k][n][a];
         uint256 before = address(vault).balance;
         bool wasPending = ghostPending;
+        bool rotateBack = a == ROTATE && modelUsedMain[abi.decode(p, (bytes32))];
         try vault.execute(kindOf[a], p, pk[k], sigs[k][n][a]) {
             if (a == SPEND) {
                 ghostSpent += spendAmount;
@@ -302,7 +318,9 @@ contract RecoveryHandler is Test, MlDsaFixtures {
             if (a == CANCEL) {
                 cancelled++;
             } else if (a == ROTATE) {
+                if (rotateBack) violations++; // an earlier main key must never come back
                 ghostMain = abi.decode(p, (bytes32));
+                modelUsedMain[ghostMain] = true;
                 rotated++;
             } else if (a == SET_GUARDIANS) {
                 modelGuardians = abi.decode(p, (address[3]));
@@ -314,8 +332,13 @@ contract RecoveryHandler is Test, MlDsaFixtures {
             if (wasPending && a != CANCEL) clearedWhilePending++;
             _clearPending(); // every one of these clears recovery
         } catch {
-            // Only a spend may fail (insufficient balance); the other actions are always valid here.
-            if (a != SPEND || before >= spendAmount) violations++;
+            // Only a spend may fail (insufficient balance), or a rotation back to an earlier main key (KeyAlreadyUsed);
+            // the other actions are always valid here.
+            if (rotateBack) {
+                rotateBackRefused++;
+            } else if (a != SPEND || before >= spendAmount) {
+                violations++;
+            }
         }
     }
 

@@ -17,6 +17,17 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 /// The last leaf (1023) may only be used for RotateKey so a key can never be exhausted without a
 /// successor. Anyone may submit a signed action (relayers welcome): the signature binds every field.
 ///
+/// Leaf burning: a valid signature on an unused leaf always consumes that leaf and the nonce, also when the action
+/// then fails (an ETH or token transfer that reverts, a balance too low): the action runs in a self-call
+/// (`runAction`) whose failure is caught and reported as ActionFailed, while the leaf stays spent. A WOTS leaf must
+/// never sign two different digests, and a signature that reached the chain is public, so it is spent once it is
+/// seen. Only a call that reverts leaves the leaf as it was: an unknown kind or a RotateKey to a zero or already
+/// used key (both refused before the signature is checked, so the client can simulate them away), an invalid
+/// signature, a used leaf, or a call with too little gas to give the action its fixed ACTION_GAS (InsufficientGas:
+/// the action always runs with exactly ACTION_GAS, so no submitter can make it fail on purpose and burn its leaf).
+/// Clients must still treat a leaf as burned once its signature has left the device, and only ever re-send that same
+/// signature.
+///
 /// Key reuse: a WOTS leaf must never sign two different digests. Within this vault, every key
 /// (pubSeed, root) ever installed is recorded in `usedKey` and RotateKey to any of them reverts
 /// with KeyAlreadyUsed, so an epoch change can never re-activate leaves that already signed.
@@ -35,6 +46,13 @@ contract Vex {
 
     bytes32 internal constant ACTION_TYPEHASH = keccak256("VEX_ACTION_V1");
 
+    /// @notice Gas every transfer action (kinds 0, 1, 3) runs with, fixed so that no submitter can make an action
+    /// fail by sending too little gas. An action that needs more (a receiver contract doing heavy work, a Migrate of
+    /// very many tokens) fails with ActionFailed and spends its leaf.
+    uint256 public constant ACTION_GAS = 2_000_000;
+    /// @dev Gas kept for the code around the self-call (decode, try/catch, event).
+    uint256 internal constant ACTION_GAS_MARGIN = 20_000;
+
     /// @notice Signature verifier, fixed for the life of the vault.
     IPQVerifier public immutable verifier;
 
@@ -52,8 +70,13 @@ contract Vex {
     event Executed(uint256 indexed nonce, uint8 kind, uint256 leaf);
     event KeyRotated(bytes32 pubSeed, bytes32 root);
     event Migrated(address newVault);
+    /// @notice The action signed for `nonce` failed after its leaf was consumed; `reason` is its revert data.
+    event ActionFailed(uint256 indexed nonce, uint8 kind, bytes reason);
 
     error InvalidSignature();
+    error BadKey();
+    error NotSelf();
+    error InsufficientGas();
     error LeafUsed(uint256 leaf);
     error LastLeafOnlyRotates();
     error UnknownKind(uint8 kind);
@@ -61,6 +84,7 @@ contract Vex {
     error KeyAlreadyUsed();
 
     constructor(IPQVerifier verifier_, bytes32 pubSeed_, bytes32 root_) {
+        if (pubSeed_ == bytes32(0) || root_ == bytes32(0)) revert BadKey();
         verifier = verifier_;
         pubSeed = pubSeed_;
         root = root_;
@@ -80,10 +104,15 @@ contract Vex {
         return usedBitmap[_word(leaf)] & (1 << (leaf & 255)) != 0;
     }
 
-    /// @notice Execute one signed action. Reverts as a whole on any failure (no leaf or nonce is
-    /// consumed by a reverted call).
+    /// @notice Execute one signed action. A valid signature on an unused leaf consumes the leaf and the nonce even
+    /// when the action fails (ActionFailed); see "Leaf burning" above for the calls that revert instead.
     function execute(uint8 kind, bytes calldata params, bytes calldata sig) external {
         uint256 n = nonce;
+
+        // 0. Refuse, before the signature is looked at, what the client can see coming: an unknown kind, and a
+        //    RotateKey that could not install its key (so the last leaf, which only rotates, is never wasted).
+        if (kind > MIGRATE) revert UnknownKind(kind);
+        if (kind == ROTATE_KEY) _checkRotate(params);
 
         // 1. Verify. Trust only `ok`; the index is meaningful only when ok is true.
         (bool ok, uint256 leaf) = verifier.verify(abi.encode(pubSeed, root), _digest(n, kind, params), sig);
@@ -102,22 +131,30 @@ contract Vex {
         nonce = n + 1;
         emit Executed(n, kind, leaf);
 
-        // 4. Action (external calls last).
+        // 4. Action. RotateKey was checked in step 0 and cannot fail; the others make external calls and run in a
+        //    self-call, so their failure leaves the leaf and nonce consumed.
+        if (kind == ROTATE_KEY) {
+            _rotate(params);
+            return;
+        }
+        // The action always gets exactly ACTION_GAS, whatever gas the submitter sent, so its outcome never depends on
+        // who submits it: a call that cannot pass on ACTION_GAS (after the 1/64 the EVM keeps back) reverts here.
+        if (gasleft() < ACTION_GAS + ACTION_GAS / 63 + ACTION_GAS_MARGIN) revert InsufficientGas();
+        try this.runAction{gas: ACTION_GAS}(kind, params) {}
+        catch (bytes memory reason) {
+            emit ActionFailed(n, kind, reason);
+        }
+    }
+
+    /// @notice The transfer part of an action, run by `execute` in a self-call. Not callable from outside.
+    function runAction(uint8 kind, bytes calldata params) external {
+        if (msg.sender != address(this)) revert NotSelf();
         if (kind == TRANSFER_ETH) {
             (address to, uint256 amount) = abi.decode(params, (address, uint256));
             _sendETH(to, amount);
         } else if (kind == TRANSFER_ERC20) {
             (address token, address to, uint256 amount) = abi.decode(params, (address, address, uint256));
             _sendERC20(token, to, amount);
-        } else if (kind == ROTATE_KEY) {
-            (bytes32 newPubSeed, bytes32 newRoot) = abi.decode(params, (bytes32, bytes32));
-            bytes32 keyId = keccak256(abi.encode(newPubSeed, newRoot));
-            if (usedKey[keyId]) revert KeyAlreadyUsed(); // reverts the whole call: leaf and nonce untouched
-            usedKey[keyId] = true;
-            pubSeed = newPubSeed;
-            root = newRoot;
-            epoch += 1; // fresh, empty bitmap words
-            emit KeyRotated(newPubSeed, newRoot);
         } else if (kind == MIGRATE) {
             (address newVault, address[] memory tokens) = abi.decode(params, (address, address[]));
             emit Migrated(newVault);
@@ -133,6 +170,23 @@ contract Vex {
     }
 
     // ------------------------------------------------------------------ internals
+
+    /// @dev A RotateKey target must be non-zero and never installed in this vault before.
+    function _checkRotate(bytes calldata params) internal view {
+        (bytes32 ps, bytes32 rt) = abi.decode(params, (bytes32, bytes32));
+        if (ps == bytes32(0) || rt == bytes32(0)) revert BadKey();
+        if (usedKey[keccak256(abi.encode(ps, rt))]) revert KeyAlreadyUsed();
+    }
+
+    /// @dev Installs the RotateKey target (checked by _checkRotate) with a fresh, empty leaf bitmap.
+    function _rotate(bytes calldata params) internal {
+        (bytes32 ps, bytes32 rt) = abi.decode(params, (bytes32, bytes32));
+        usedKey[keccak256(abi.encode(ps, rt))] = true;
+        pubSeed = ps;
+        root = rt;
+        epoch += 1;
+        emit KeyRotated(ps, rt);
+    }
 
     function _digest(uint256 n, uint8 kind, bytes calldata params) internal view returns (bytes32) {
         return keccak256(abi.encode(ACTION_TYPEHASH, block.chainid, address(this), n, kind, keccak256(params)));

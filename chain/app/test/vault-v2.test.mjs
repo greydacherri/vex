@@ -5,7 +5,7 @@ import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 import { actionDigestV2, recoveryDigest, encodeParamsV2 } from '../lib/abi.js';
 import { freshMainKit, freshRecoveryKit, bytesToHex, hexToBytes, LeafReuseError, checkSignable, RECOVERY_PROPOSE } from '../lib/signer.js';
 import { deriveKey, verify as wotsVerify } from '../lib/wots.js';
-import { keygen, keyHash, verify as mlVerify } from '../lib/mldsa.js';
+import { keygen, keyHash, verifyAction as mlVerify } from '../lib/mldsa.js';
 import { DigestMismatchError, KeyMismatchError } from '../lib/vault.js';
 import {
   readVaultV2, prepareActionV2, prepareRecovery, prepareRegistration, mainKeyFromKit, RecoveryPendingError,

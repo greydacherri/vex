@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { CHAINS } from '../config.js';
 import { rpc } from '../lib/rpc.js';
 import { deriveKey } from '../lib/wots.js';
-import { keygen, keyHash, sign as mlSign } from '../lib/mldsa.js';
+import { keygen, keyHash, signAction as mlSign } from '../lib/mldsa.js';
 import {
   encodeCreateV2, encodeFinalizeRecovery, encodeParamsV2, encodeExecuteV2, encodeDailySpend, encodeAgentSpend,
   encodeFreeze, actionDigestV2, KIND_V2,

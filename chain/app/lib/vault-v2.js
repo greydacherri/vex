@@ -19,7 +19,7 @@ import { encodeParamsV2, encodeExecuteV2, actionDigestV2, recoveryDigest, encode
 import {
   validateKit, nextLeaf, findRetryLeaf, signAction, markRevealed, highestUsedLeaf, bytesToHex, hexToBytes, RECOVERY_PROPOSE,
 } from './signer.js';
-import { keygen, sign as mlSign, verify as mlVerify, keyHash } from './mldsa.js';
+import { keygen, signAction as mlSign, verifyAction as mlVerify, keyHash } from './mldsa.js';
 import { computeVaultAddressV2 } from './create2.js';
 import { call, DigestMismatchError, KeyMismatchError, VaultAddressMismatchError } from './vault.js';
 import { readRolesV2, readFrozen, checkMainKeyPolicy } from './roles-v2.js';

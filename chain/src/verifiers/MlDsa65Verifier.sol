@@ -7,7 +7,8 @@ import {MLDSA} from "../vendor/mldsa/MLDSA.sol";
 import {MLDSAKeyFactory, MLDSAKeys} from "../vendor/mldsa/MLDSAKeyFactory.sol";
 
 /// @title MlDsa65Verifier: ML-DSA-65 over a 32-byte digest, for registered keys
-/// @notice FIPS 204 ML-DSA.Verify, pure (not HashML-DSA), empty context, message = the 32 digest bytes, through the
+/// @notice FIPS 204 ML-DSA.Verify, pure (not HashML-DSA), empty context (`verify`) or a given context
+/// (`verifyWithContext`), message = the 32 digest bytes, through the
 /// vendored skalenetwork/mldsa-solidity library (src/vendor/mldsa, see its VERSION).
 ///
 /// `register(pk)` has the key factory compute, on-chain from pk, the key's precomputed data (tr, Â, NTT(t1·2^d)) and
@@ -49,10 +50,27 @@ contract MlDsa65Verifier is IMlDsa65Verifier {
 
     /// @inheritdoc IMlDsa65Verifier
     function verify(bytes calldata pk, bytes32 digest, bytes calldata sig) external view returns (bool) {
-        if (pk.length != PK_BYTES || sig.length != SIG_BYTES) return false;
+        return _verify(pk, "", digest, sig);
+    }
+
+    /// @inheritdoc IMlDsa65Verifier
+    function verifyWithContext(bytes calldata pk, bytes calldata ctx, bytes32 digest, bytes calldata sig)
+        external
+        view
+        returns (bool)
+    {
+        return _verify(pk, ctx, digest, sig);
+    }
+
+    function _verify(bytes calldata pk, bytes memory ctx, bytes32 digest, bytes calldata sig)
+        internal
+        view
+        returns (bool)
+    {
+        if (pk.length != PK_BYTES || sig.length != SIG_BYTES || ctx.length > 255) return false;
         // Empty unless every data contract of keccak256(pk) under ML-DSA-65 is deployed.
         bytes memory blob = MLDSAKeys.load(address(FACTORY), ML_DSA_65, keccak256(pk));
         if (blob.length == 0) return false;
-        return MLDSA.verifyPrecomputed(ML_DSA_65, blob, abi.encodePacked(digest), sig);
+        return MLDSA.verifyPrecomputedWithContext(ML_DSA_65, blob, ctx, abi.encodePacked(digest), sig);
     }
 }

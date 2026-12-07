@@ -79,6 +79,63 @@ contract WotsMerkleVerifierTest is Test {
         assertFalse(ok);
     }
 
+    /// @dev One WOTS chain step, as the verifier hashes it: keccak256(pubSeed | uint32 leaf | uint32 i | uint32 j | x).
+    function _step(uint32 leaf, uint256 i, uint256 j, bytes32 x) internal view returns (bytes32) {
+        return keccak256(abi.encodePacked(pubSeed, leaf, uint32(i), uint32(j), x));
+    }
+
+    /// @dev The checksum is what stops the classic WOTS forgery: from a signature over `digest`, anyone can push a
+    /// message chain one step further and so "sign" a digest with that digit one higher. Without the checksum (or
+    /// with one encoded the wrong way round) the forgery would verify; here every such forgery, for every message
+    /// digit below 15 of every vector, must be rejected. Also checks the step encoding above is the verifier's: the
+    /// honest signature verifies.
+    function test_checksumStopsDigitRaising() public view {
+        uint256 n = _numCases();
+        uint256 tried;
+        for (uint256 k = 0; k < n; k++) {
+            (bytes32 digest, uint32 leaf, bytes32[67] memory chains, bytes32[10] memory path) = _caseAt(k);
+            (bool honest,) = v.verify(_key(), digest, abi.encode(leaf, chains, path));
+            assertTrue(honest);
+            for (uint256 i = 0; i < 64; i++) {
+                uint256 shift = 252 - 4 * i;
+                uint256 d = (uint256(digest) >> shift) & 15;
+                if (d == 15) continue;
+                bytes32 forgedDigest = bytes32(uint256(digest) + (1 << shift)); // digit i + 1, no carry
+                bytes32 saved = chains[i];
+                chains[i] = _step(leaf, i, d, saved); // the public chain value one step further up
+                (bool ok,) = v.verify(_key(), forgedDigest, abi.encode(leaf, chains, path));
+                assertFalse(ok, "digit-raising forgery accepted");
+                chains[i] = saved;
+                tried++;
+            }
+        }
+        assertGt(tried, 64);
+    }
+
+    /// @dev Control for the test above: a forgery's raised message chain is exactly what the key holder's own
+    /// signature over the raised digest contains, and only the checksum chains differ. So the rejection above comes
+    /// from the checksum, not from a wrong step encoding.
+    function test_checksumControl() public view {
+        bytes32 seed = keccak256("checksum control");
+        bytes32 digest = keccak256("some action");
+        uint32 leaf = 77;
+        uint256 i = 3;
+        uint256 shift = 252 - 4 * i;
+        uint256 d = (uint256(digest) >> shift) & 15;
+        require(d < 15, "pick another digit");
+        bytes32 raised = bytes32(uint256(digest) + (1 << shift));
+
+        (bytes32 ps,, bytes memory s0) = signer.signSynthetic(seed, leaf, digest);
+        (,, bytes memory s1) = signer.signSynthetic(seed, leaf, raised);
+        (, bytes32[67] memory c0,) = abi.decode(s0, (uint32, bytes32[67], bytes32[10]));
+        (, bytes32[67] memory c1,) = abi.decode(s1, (uint32, bytes32[67], bytes32[10]));
+        bytes32 savedSeed = ps;
+        assertEq(keccak256(abi.encodePacked(savedSeed, leaf, uint32(i), uint32(d), c0[i])), c1[i], "message chain");
+        for (uint256 k = 0; k < 64; k++) if (k != i) assertEq(c0[k], c1[k]);
+        bool checksumDiffers = c0[64] != c1[64] || c0[65] != c1[65] || c0[66] != c1[66];
+        assertTrue(checksumDiffers, "the checksum chains are what a forger cannot produce");
+    }
+
     function test_rejectsLeafOutOfRange() public view {
         (bytes32 digest,, bytes32[67] memory chains, bytes32[10] memory path) = _caseAt(0);
         (bool ok, uint256 idx) = v.verify(_key(), digest, abi.encode(uint32(1024), chains, path));

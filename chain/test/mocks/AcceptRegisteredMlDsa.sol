@@ -23,4 +23,12 @@ contract AcceptRegisteredMlDsa is IMlDsa65Verifier {
     function verify(bytes calldata pk, bytes32, bytes calldata sig) external view returns (bool) {
         return _registered[keccak256(pk)] && sig.length == 3309;
     }
+
+    function verifyWithContext(bytes calldata pk, bytes calldata, bytes32, bytes calldata sig)
+        external
+        view
+        returns (bool)
+    {
+        return _registered[keccak256(pk)] && sig.length == 3309;
+    }
 }

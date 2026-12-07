@@ -199,6 +199,72 @@ contract MlDsa65VerifierTest is Test, TxGas {
 
     /// @dev register(pk) as a capped transaction would run it: the nested call gets exactly (cap - 21,000 - calldata
     /// gas) and must succeed, and the estimated transaction gas must be under the cap (asserted for every vector key).
+    // ── Hint encoding (FIPS 204 Algorithm 21) ────────────────────────────────
+    // sig = c~ (48) | z (5 * 640) | h (omega + k = 55 + 6): h[0..55) are the hint indices, h[55 + r] the running count
+    // after row r. The base case has 41 hints (rows end at 4, 11, 18, 27, 36, 41), so h[41..55) is zero padding.
+    uint256 constant H_OFF = 48 + 3200;
+    uint256 constant OMEGA = 55;
+
+    function _hintCase(function(bytes memory) internal pure mutate) internal returns (bool) {
+        _registerCapped(dPk[BASE], "base");
+        bytes memory s = bytes.concat(dSig[BASE]);
+        assertEq(uint8(s[H_OFF + OMEGA + 5]), 41, "base case hint count");
+        mutate(s);
+        return v.verify(dPk[BASE], dDigest[BASE], s);
+    }
+
+    function _padNonZero(bytes memory s) internal pure {
+        s[H_OFF + 50] = 0x01; // inside the zero padding: the hint vector itself is unchanged
+    }
+
+    function _rowEndOverOmega(bytes memory s) internal pure {
+        s[H_OFF + OMEGA + 5] = bytes1(uint8(OMEGA + 1));
+    }
+
+    function _rowEndDecreasing(bytes memory s) internal pure {
+        s[H_OFF + OMEGA + 2] = bytes1(uint8(10)); // row 2 ends before row 1 (11)
+    }
+
+    function _indexRepeated(bytes memory s) internal pure {
+        s[H_OFF + 1] = s[H_OFF + 0]; // row 0's first two indices equal
+    }
+
+    function _indexDecreasing(bytes memory s) internal pure {
+        (s[H_OFF + 0], s[H_OFF + 1]) = (s[H_OFF + 1], s[H_OFF + 0]);
+    }
+
+    /// @dev Non-zero padding after the last hint leaves the hint vector, and so c~, unchanged: a verifier that does
+    /// not check the padding accepts it, which makes signatures malleable. It must be rejected.
+    function test_hintPaddingMustBeZero() public {
+        assertTrue(_hintCase(_noop), "control: the unmodified base signature verifies");
+        assertFalse(_hintCase(_padNonZero), "non-zero hint padding accepted");
+    }
+
+    function test_malformedHintsRejected() public {
+        assertFalse(_hintCase(_rowEndOverOmega), "row end > omega");
+        assertFalse(_hintCase(_rowEndDecreasing), "decreasing row end");
+        assertFalse(_hintCase(_indexRepeated), "repeated index in a row");
+        assertFalse(_hintCase(_indexDecreasing), "decreasing indices in a row");
+    }
+
+    function _noop(bytes memory) internal pure {}
+
+    // ── Context ──────────────────────────────────────────────────────────────
+    /// @dev A VexV2 main-key signature (context "VEX_V2", from scripts/make-v2-fixtures.mjs) verifies only with that
+    /// context; any other context, the empty one included, and a context over 255 bytes give false.
+    function test_contextBindsSignature() public {
+        string memory j = vm.readFile("test/vectors/v2-fixtures.json");
+        bytes memory pk = vm.parseJsonBytes(j, ".keys.main.pk");
+        bytes32 d = vm.parseJsonBytes32(j, ".cases.eth_transfer.digest");
+        bytes memory s = vm.parseJsonBytes(j, ".cases.eth_transfer.sig");
+        _registerCapped(pk, "fixture main key");
+        assertTrue(v.verifyWithContext(pk, "VEX_V2", d, s));
+        assertFalse(v.verify(pk, d, s), "empty context");
+        assertFalse(v.verifyWithContext(pk, "VEX_V3", d, s), "other context");
+        assertFalse(v.verifyWithContext(pk, "", d, s), "empty context, explicitly");
+        assertFalse(v.verifyWithContext(pk, new bytes(256), d, s), "context over 255 bytes");
+    }
+
     function _registerCapped(bytes memory pk, string memory what) internal returns (bytes32 h) {
         bytes memory cd = abi.encodeCall(MlDsa65Verifier.register, (pk));
         (bool ok, bytes memory ret, uint256 used) = _meter(cd, TX_GAS_CAP - 21000 - _calldataGas(cd));
