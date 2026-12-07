@@ -32,8 +32,8 @@ import {
   isRecoveryLeafUsed, RecoveryPendingError, TX_GAS_CAP, RECOVERY_DELAY,
 } from '../lib/vault-v2.js';
 
-const CHAIN_ID = 31337;
-const NET = { ...CHAINS[CHAIN_ID], chainId: CHAIN_ID };
+const CHAIN_ID = Number(process.env.E2E_CHAIN || 31337); // E2E_CHAIN + E2E_RPC: run against an anvil fork of a deployed chain
+const NET = { ...CHAINS[CHAIN_ID], chainId: CHAIN_ID, rpc: process.env.E2E_RPC || CHAINS[CHAIN_ID].rpc };
 const { rpc: URL, factory, factoryV2, mlDsaVerifier } = NET;
 const PW = 'e2e v2 correct horse battery';
 const ETH = (s) => parseUnits(s, 18);
@@ -86,10 +86,10 @@ async function mainAction(from, sealedMain, kind, fields, label) {
 
 async function main() {
   // --- preflight
-  assert.equal(Number(await rpc(URL, 'eth_chainId', [])), CHAIN_ID, 'anvil must run on 31337');
-  const dep = JSON.parse(readFileSync(new globalThis.URL('../../deployments/31337.json', import.meta.url), 'utf8'));
-  assert.equal(factoryV2.toLowerCase(), dep.factoryV2.toLowerCase(), 'config.js factoryV2 must match deployments/31337.json');
-  assert.equal(mlDsaVerifier.toLowerCase(), dep.mlDsaVerifier.toLowerCase(), 'config.js mlDsaVerifier must match deployments/31337.json');
+  assert.equal(Number(await rpc(URL, 'eth_chainId', [])), CHAIN_ID, `anvil must run on ${CHAIN_ID}`);
+  const dep = JSON.parse(readFileSync(new globalThis.URL(`../../deployments/${CHAIN_ID}.json`, import.meta.url), 'utf8'));
+  assert.equal(factoryV2.toLowerCase(), dep.factoryV2.toLowerCase(), `config.js factoryV2 must match deployments/${CHAIN_ID}.json`);
+  assert.equal(mlDsaVerifier.toLowerCase(), dep.mlDsaVerifier.toLowerCase(), `config.js mlDsaVerifier must match deployments/${CHAIN_ID}.json`);
   for (const a of [factory, factoryV2, mlDsaVerifier]) assert.ok(await hasCode(URL, a), `${a} not deployed: run script/Deploy.s.sol first`);
   const [dev, alice, g1, g2, g3] = await rpc(URL, 'eth_accounts', []);
   ok(`anvil up, factoryV2 ${factoryV2}, ML-DSA verifier ${mlDsaVerifier}`);

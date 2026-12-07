@@ -32,8 +32,8 @@ import { readRolesV2, readRoleSummary, prepareRoleTx, RoleTxError, PolicyError, 
 import { rolesActiveText } from '../lib/roles-view.js';
 import { keccak_256 } from '../vendor/noble-hashes/sha3.js';
 
-const CHAIN_ID = 31337;
-const NET = { ...CHAINS[CHAIN_ID], chainId: CHAIN_ID };
+const CHAIN_ID = Number(process.env.E2E_CHAIN || 31337); // E2E_CHAIN + E2E_RPC: run against an anvil fork of a deployed chain
+const NET = { ...CHAINS[CHAIN_ID], chainId: CHAIN_ID, rpc: process.env.E2E_RPC || CHAINS[CHAIN_ID].rpc };
 const { rpc: URL, factoryV2, mlDsaVerifier } = NET;
 const PW = 'e2e v3 correct horse battery';
 const E = (s) => parseUnits(s, 18);
@@ -135,9 +135,9 @@ const erc20Balance = async (token, who) => BigInt(await call(URL, token, '0x70a0
 
 async function main() {
   // --- preflight
-  assert.equal(Number(await rpc(URL, 'eth_chainId', [])), CHAIN_ID, 'anvil must run on 31337');
-  const dep = JSON.parse(readFileSync(new globalThis.URL('../../deployments/31337.json', import.meta.url), 'utf8'));
-  assert.equal(factoryV2.toLowerCase(), dep.factoryV2.toLowerCase(), 'config.js factoryV2 must match deployments/31337.json');
+  assert.equal(Number(await rpc(URL, 'eth_chainId', [])), CHAIN_ID, `anvil must run on ${CHAIN_ID}`);
+  const dep = JSON.parse(readFileSync(new globalThis.URL(`../../deployments/${CHAIN_ID}.json`, import.meta.url), 'utf8'));
+  assert.equal(factoryV2.toLowerCase(), dep.factoryV2.toLowerCase(), `config.js factoryV2 must match deployments/${CHAIN_ID}.json`);
   for (const a of [factoryV2, mlDsaVerifier]) assert.ok(await hasCode(URL, a), `${a} not deployed: run script/Deploy.s.sol first`);
   const accts = (await rpc(URL, 'eth_accounts', [])).map((a) => a.toLowerCase());
   const [dev, alice, dailyAcct, agentA, sentinel, bob, carol, agentB] = accts;

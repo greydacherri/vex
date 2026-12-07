@@ -20,9 +20,9 @@ import {
   isLeafUsed, DigestMismatchError, KeyMismatchError, VaultAddressMismatchError, kitFilename,
 } from '../lib/vault.js';
 
-const CHAIN_ID = 31337;
-const { rpc: URL, factory } = CHAINS[CHAIN_ID];
-const NET = { ...CHAINS[CHAIN_ID], chainId: CHAIN_ID };
+const CHAIN_ID = Number(process.env.E2E_CHAIN || 31337); // E2E_CHAIN + E2E_RPC: run against an anvil fork of a deployed chain
+const NET = { ...CHAINS[CHAIN_ID], chainId: CHAIN_ID, rpc: process.env.E2E_RPC || CHAINS[CHAIN_ID].rpc };
+const { rpc: URL, factory } = NET;
 const PW = 'e2e correct horse battery';
 const ETH = (s) => parseUnits(s, 18);
 let step = 0;
@@ -53,9 +53,9 @@ async function execute(from, sealed, kind, fields) {
 
 async function main() {
   // --- preflight
-  assert.equal(Number(await rpc(URL, 'eth_chainId', [])), CHAIN_ID, 'anvil must run on 31337');
-  const dep = JSON.parse(readFileSync(new globalThis.URL('../../deployments/31337.json', import.meta.url), 'utf8'));
-  assert.equal(factory.toLowerCase(), dep.factory.toLowerCase(), 'config.js factory must match deployments/31337.json');
+  assert.equal(Number(await rpc(URL, 'eth_chainId', [])), CHAIN_ID, `anvil must run on ${CHAIN_ID}`);
+  const dep = JSON.parse(readFileSync(new globalThis.URL(`../../deployments/${CHAIN_ID}.json`, import.meta.url), 'utf8'));
+  assert.equal(factory.toLowerCase(), dep.factory.toLowerCase(), `config.js factory must match deployments/${CHAIN_ID}.json`);
   assert.ok(await hasCode(URL, factory), 'factory not deployed: run script/Deploy.s.sol against anvil first');
   const [dev, alice] = await rpc(URL, 'eth_accounts', []);
   ok(`anvil up, factory ${factory}`);
