@@ -4,16 +4,7 @@ export const PROOF = {
     {
       "chainId": 46630,
       "name": "Robinhood Chain Testnet",
-      "deployed": true,
-      "factory": "0x7aEA07A77D7Fe9a4fd9241BaA3dbcA7E0b80dd72",
-      "factoryCodeHash": "0xdc4f66bd709fdd81088a718ef7648e0d6419a24fb1e6cbe5dbdee7027271c8cb",
-      "verifier": "0x11E891C95cB0D6190327A784f7E8c52C03f80f3A",
-      "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
-      "factoryV2": "0x4C48cf19243e6534ad59a36f61b542175aFC4dC6",
-      "factoryV2CodeHash": "0xf219aae599213dbb1b1341eef2c39c0e42be151a679bb8d2aec77d6f93952ba8",
-      "mlDsaVerifier": "0x95B65ebEF184CC38CF24Ee04975dA658305aA659",
-      "mlDsaVerifierCodeHash": "0x51475e6b5ef7f23fa581b82a854538e5a0750871bf16ac97d5586217c48b66ce",
-      "commit": "430b1e7"
+      "deployed": false
     },
     {
       "chainId": 84532,
@@ -25,52 +16,52 @@ export const PROOF = {
       "name": "Local reference deployment (anvil, deterministic)",
       "deployed": true,
       "factory": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
-      "factoryCodeHash": "0xc3e65c9a22d68effdc615470a4bea633e7206d608b068786be71661d8f558342",
+      "factoryCodeHash": "0xb8e2933d24ed2b458e6ccc4307aa2b0c5521120ddfb334827010866b6421fcfc",
       "verifier": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
       "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
       "factoryV2": "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9",
-      "factoryV2CodeHash": "0x89becd8f627c2bf1ba2825805f699b280b1904ecc28a5ff0765126c589c54bae",
+      "factoryV2CodeHash": "0x0320f781c3d1632c40a4d7f0ac36776a6b87a341275abf3479bbc6fba6b1308f",
       "mlDsaVerifier": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
-      "mlDsaVerifierCodeHash": "0x176183657262697e4629c6c72a816f214ff3117ab35f043129e39dc597f2caf7",
-      "commit": "3e84736"
+      "mlDsaVerifierCodeHash": "0x521159eaa2b36df9d92530a01d85c668e0cba02fecb7445480f495d34dc961cd",
+      "commit": "9839ab6"
     }
   ],
   "gas": [
     {
       "label": "Factory create (new vault)",
-      "exec": "647468",
-      "tx": "669556"
+      "exec": "743196",
+      "tx": "765284"
     },
     {
       "label": "execute TransferETH",
-      "exec": "189811",
-      "tx": "251371"
+      "exec": "189203",
+      "tx": "250739"
     },
     {
       "label": "execute TransferERC20",
-      "exec": "186730",
-      "tx": "248586"
+      "exec": "180656",
+      "tx": "242620"
     },
     {
       "label": "execute RotateKey",
-      "exec": "192362",
-      "tx": "254606"
+      "exec": "200210",
+      "tx": "262442"
     },
     {
       "label": "execute Migrate (ETH + 1 token)",
-      "exec": "197364",
-      "tx": "259576"
+      "exec": "200441",
+      "tx": "262641"
     }
   ],
   "verifierVerifyMedian": "118421",
   "deployCost": {
     "Vex": {
-      "cost": "1109795",
-      "size": "4917"
+      "cost": "1296352",
+      "size": "5825"
     },
     "VexFactory": {
-      "cost": "1336425",
-      "size": "6134"
+      "cost": "1531145",
+      "size": "7042"
     },
     "WotsMerkleVerifier": {
       "cost": "320345",
@@ -80,95 +71,95 @@ export const PROOF = {
   "gasV2": [
     {
       "label": "ML-DSA register (once per main key)",
-      "exec": "13867640",
-      "tx": "13920144"
+      "exec": "13867662",
+      "tx": "13920166"
     },
     {
       "label": "VexFactoryV2 create (new vault)",
-      "exec": "3554655",
-      "tx": "3577711"
+      "exec": "3760850",
+      "tx": "3783906"
     },
     {
       "label": "execute TransferETH",
-      "exec": "3740862",
-      "tx": "3847054"
+      "exec": "3742989",
+      "tx": "3849229"
     },
     {
       "label": "execute TransferERC20",
-      "exec": "3737843",
-      "tx": "3844139"
+      "exec": "3739498",
+      "tx": "3845782"
     },
     {
       "label": "execute RotateMain",
-      "exec": "3743971",
-      "tx": "3850407"
+      "exec": "3767025",
+      "tx": "3873425"
     },
     {
       "label": "execute Migrate (ETH + 2 tokens)",
-      "exec": "3811637",
-      "tx": "3918213"
+      "exec": "3812698",
+      "tx": "3919334"
     },
     {
       "label": "execute SetRecovery",
-      "exec": "3789357",
-      "tx": "3896365"
+      "exec": "3786957",
+      "tx": "3893749"
     },
     {
       "label": "execute SetGuardians",
-      "exec": "3743593",
-      "tx": "3849877"
+      "exec": "3745580",
+      "tx": "3851912"
     },
     {
       "label": "execute CancelRecovery (one pending)",
-      "exec": "3738797",
-      "tx": "3844649"
+      "exec": "3739602",
+      "tx": "3845562"
     },
     {
       "label": "proposeRecovery (recovery key)",
-      "exec": "212568",
-      "tx": "273904"
+      "exec": "214902",
+      "tx": "276238"
     },
     {
       "label": "approveRecovery (first guardian)",
-      "exec": "46380",
-      "tx": "67956"
+      "exec": "48730",
+      "tx": "70306"
     },
     {
       "label": "approveRecovery (second guardian, starts the wait)",
-      "exec": "73351",
-      "tx": "94927"
+      "exec": "75701",
+      "tx": "97277"
     },
     {
       "label": "finalizeRecovery (after 48 h)",
-      "exec": "52378",
-      "tx": "73442"
+      "exec": "74647",
+      "tx": "95711"
     }
   ],
   "gasV3": [
     {
       "label": "execute SetDailyKey (replace a key, 8 tokens)",
-      "exec": "3990233",
-      "tx": "4099661"
+      "exec": "3990770",
+      "tx": "4100222"
     },
     {
       "label": "execute SetAgent (replace an agent, 8 recipients)",
-      "exec": "3743398",
-      "tx": "3851378"
+      "exec": "3745205",
+      "tx": "3853197"
     },
     {
       "label": "execute RevokeAgent",
-      "exec": "3724553",
-      "tx": "3830533"
+      "exec": "3727113",
+      "tx": "3833189"
     },
     {
       "label": "execute SetSentinel",
-      "exec": "3727956",
-      "tx": "3833900"
+      "exec": "3729766",
+      "tx": "3835806"
     },
     {
       "label": "execute Unfreeze",
-      "exec": "3694595",
-      "tx": "3800495"
+      "exec": "3694582",
+      "tx": "3800434"
     },
     {
       "label": "freeze (sentinel)",
@@ -187,8 +178,8 @@ export const PROOF = {
     },
     {
       "label": "agentSpend ERC-20 (agent)",
-      "exec": "72330",
-      "tx": "93910"
+      "exec": "72286",
+      "tx": "93866"
     }
   ],
   "vendored": {
