@@ -14,10 +14,13 @@ contract Deploy is Script {
     string constant FACTORY_V2 = "out/VexFactoryV2.sol/VexFactoryV2.json";
 
     function run() external {
-        uint256 key = vm.envUint("DEPLOYER_KEY");
+        // DEPLOYER_KEY is optional: without it the script broadcasts from the wallet given on the command line,
+        // e.g. `--browser --sender <address>` to sign each transaction in a browser wallet.
+        uint256 key = vm.envOr("DEPLOYER_KEY", uint256(0));
         string memory commit = vm.envOr("DEPLOY_COMMIT", string("unknown"));
 
-        vm.startBroadcast(key);
+        if (key != 0) vm.startBroadcast(key);
+        else vm.startBroadcast();
         // Stage-1 contracts first so their addresses do not move.
         address verifier = vm.deployCode(WOTS);
         address factory = vm.deployCode(FACTORY, abi.encode(verifier));

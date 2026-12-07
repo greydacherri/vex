@@ -34,14 +34,13 @@ test('config factories match deployments/*.json', () => {
     assert.equal(CHAINS[d.chainId].factoryV2, d.factoryV2 ?? null, `factoryV2 for ${d.chainId}`);
     assert.equal(CHAINS[d.chainId].mlDsaVerifier, d.mlDsaVerifier ?? null, `mlDsaVerifier for ${d.chainId}`);
   }
-  assert.equal(CHAINS[46630].factoryV2, null);
+  // 46630 is deployed (deployments/46630.json, checked above). A chain without a deployment file must stay null.
   assert.equal(CHAINS[84532].factoryV2, null);
   for (const c of Object.values(CHAINS)) {
     assert.ok('factoryV2' in c && 'mlDsaVerifier' in c, `${c.name}: V2 entries present (null when not deployed)`);
     assert.equal(!c.factoryV2, !c.mlDsaVerifier, `${c.name}: factoryV2 and mlDsaVerifier set together`);
     if (c.factoryV2) assert.ok(c.verifier, `${c.name}: factoryV2 needs the WOTS verifier (recovery key)`);
   }
-  assert.equal(CHAINS[46630].factory, null);
   assert.equal(CHAINS[84532].factory, null);
   for (const c of Object.values(CHAINS)) assert.equal(!c.factory, !c.verifier, `${c.name}: factory and verifier set together`);
 });

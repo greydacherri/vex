@@ -5,7 +5,16 @@ export const PROOF = {
     {
       "chainId": 46630,
       "name": "Robinhood Chain Testnet",
-      "deployed": false
+      "deployed": true,
+      "factory": "0x7aEA07A77D7Fe9a4fd9241BaA3dbcA7E0b80dd72",
+      "factoryCodeHash": "0xdc4f66bd709fdd81088a718ef7648e0d6419a24fb1e6cbe5dbdee7027271c8cb",
+      "verifier": "0x11E891C95cB0D6190327A784f7E8c52C03f80f3A",
+      "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
+      "factoryV2": "0x4C48cf19243e6534ad59a36f61b542175aFC4dC6",
+      "factoryV2CodeHash": "0xf219aae599213dbb1b1341eef2c39c0e42be151a679bb8d2aec77d6f93952ba8",
+      "mlDsaVerifier": "0x95B65ebEF184CC38CF24Ee04975dA658305aA659",
+      "mlDsaVerifierCodeHash": "0x51475e6b5ef7f23fa581b82a854538e5a0750871bf16ac97d5586217c48b66ce",
+      "commit": "430b1e7"
     },
     {
       "chainId": 84532,

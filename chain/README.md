@@ -94,7 +94,14 @@ The block below is generated from `deployments/*.json` and `gas/*.txt`. After a 
 
 **Robinhood Chain Testnet** (chain ID 46630)
 
-Not deployed yet. Addresses and code hashes will appear here from `deployments/46630.json` after the owner deploys (steps in `script/README.md`).
+| Contract | Address | Code hash (keccak256 of runtime code) |
+|---|---|---|
+| VexFactory | `0x7aEA07A77D7Fe9a4fd9241BaA3dbcA7E0b80dd72` | `0xdc4f66bd709fdd81088a718ef7648e0d6419a24fb1e6cbe5dbdee7027271c8cb` |
+| WotsMerkleVerifier | `0x11E891C95cB0D6190327A784f7E8c52C03f80f3A` | `0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809` |
+| VexFactoryV2 | `0x4C48cf19243e6534ad59a36f61b542175aFC4dC6` | `0xf219aae599213dbb1b1341eef2c39c0e42be151a679bb8d2aec77d6f93952ba8` |
+| MlDsa65Verifier | `0x95B65ebEF184CC38CF24Ee04975dA658305aA659` | `0x51475e6b5ef7f23fa581b82a854538e5a0750871bf16ac97d5586217c48b66ce` |
+
+Built from commit `430b1e7`.
 
 **Base Sepolia** (chain ID 84532)
 
