@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { CHAINS, SCAN_RPCS } from '../config.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
@@ -34,13 +34,17 @@ test('config factories match deployments/*.json', () => {
     assert.equal(CHAINS[d.chainId].factoryV2, d.factoryV2 ?? null, `factoryV2 for ${d.chainId}`);
     assert.equal(CHAINS[d.chainId].mlDsaVerifier, d.mlDsaVerifier ?? null, `mlDsaVerifier for ${d.chainId}`);
   }
-  // 46630 is deployed (deployments/46630.json, checked above). A chain without a deployment file must stay null.
-  assert.equal(CHAINS[84532].factoryV2, null);
+  // A chain without a deployment file (Base Sepolia; Robinhood Chain Testnet until it is redeployed from the current
+  // source, its old deploy is in deployments/superseded/) must stay null.
+  for (const id of [46630, 84532]) {
+    if (existsSync(new URL(`${id}.json`, dir))) continue;
+    assert.equal(CHAINS[id].factory, null, `${id}: no deployment file, no factory`);
+    assert.equal(CHAINS[id].factoryV2, null, `${id}: no deployment file, no factoryV2`);
+  }
   for (const c of Object.values(CHAINS)) {
     assert.ok('factoryV2' in c && 'mlDsaVerifier' in c, `${c.name}: V2 entries present (null when not deployed)`);
     assert.equal(!c.factoryV2, !c.mlDsaVerifier, `${c.name}: factoryV2 and mlDsaVerifier set together`);
     if (c.factoryV2) assert.ok(c.verifier, `${c.name}: factoryV2 needs the WOTS verifier (recovery key)`);
   }
-  assert.equal(CHAINS[84532].factory, null);
   for (const c of Object.values(CHAINS)) assert.equal(!c.factory, !c.verifier, `${c.name}: factory and verifier set together`);
 });

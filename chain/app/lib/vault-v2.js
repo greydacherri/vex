@@ -104,6 +104,7 @@ export async function readVaultV2(url, vault, block = 'latest') {
   const words = await Promise.all([0n, 1n, 2n, 3n].map(async (k) => toBig(await get('recUsedBitmap(uint256)', word(recoveryEpoch * 4n + k)))));
   const p = pend.slice(2);
   return {
+    vault,
     block: at,
     nonce: toBig(nonce),
     mainKeyHash: mainKeyHash.toLowerCase(),
@@ -183,6 +184,37 @@ async function checkNewMainKey(url, st, h) {
     throw new Error(`The new main key ${hex} is not registered in the ML-DSA verifier. Register it first.`);
   }
   if (hex === st.mainKeyHash) throw new Error('That key is already the main key of this vault.');
+  if (await isUsedMainKey(url, st.vault, hex, st.block)) {
+    throw new Error('That key was a main key of this vault before. A vault never takes back an earlier main key: make a new one.');
+  }
+}
+
+/** usedMainKey(h): whether `h` was ever installed as this vault's main key (it can then never be installed again). */
+export async function isUsedMainKey(url, vault, pkHash, block = 'latest') {
+  return toBig(await call(url, vault, sel('usedMainKey(bytes32)') + b32Hex(pkHash).slice(2), block)) !== 0n;
+}
+
+const RECOVERY_REJECTED_TOPIC = bytesToHex(keccak_256(enc.encode('RecoveryRejected(bytes32,uint256,bytes4)')));
+const REJECT_REASONS = {
+  [sel('RecoveryPending()')]: 'a recovery proposal was already pending',
+  [sel('KeyNotRegistered()')]: 'the new main key is not registered (or is zero)',
+  [sel('SameKey()')]: 'the new main key is already the main key',
+  [sel('KeyAlreadyUsed()')]: 'the new main key was a main key of this vault before',
+};
+
+/**
+ * After a mined proposeRecovery: null if it made a proposal, else { leaf, reason } when the vault spent the leaf
+ * without one (RecoveryRejected, for example a guardian proposal landed first).
+ */
+export function recoveryRejection(receipt, vault) {
+  for (const log of receipt.logs || []) {
+    if (log.address.toLowerCase() !== vault.toLowerCase() || log.topics[0] !== RECOVERY_REJECTED_TOPIC) continue;
+    const d = log.data.replace(/^0x/, '');
+    const leaf = Number(BigInt('0x' + d.slice(64, 128)));
+    const selHex = '0x' + d.slice(128, 136);
+    return { leaf, reason: REJECT_REASONS[selHex] ?? `error ${selHex}` };
+  }
+  return null;
 }
 
 /**

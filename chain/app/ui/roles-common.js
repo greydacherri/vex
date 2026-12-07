@@ -11,9 +11,9 @@ import { vaultVersion } from './core-v2.js';
 /** What a thief of each role can do, and that the limits are per token per UTC day (stage-3 rule: say it plainly). */
 export const ROLE_PLAIN = Object.freeze({
   daily: 'The daily key is an ordinary wallet (ECDSA), not a post-quantum key. Whoever holds it can spend up to its limits '
-    + 'every day until the main key replaces or disables it. Limits are per token per UTC day (they reset at 00:00 UTC, chain time).',
+    + 'every day until the main key replaces or disables it. Limits are per token per UTC day (they reset at 00:00 UTC, chain time), so up to twice a limit can be spent within minutes around midnight UTC.',
   agent: 'An agent is an ordinary wallet (ECDSA), not a post-quantum key. Whoever holds it can spend up to its daily limit, only in its '
-    + 'token and only to its listed recipients, every day until it expires or the main key revokes it. The limit is per UTC day (00:00 UTC, chain time).',
+    + 'token and only to its listed recipients, every day until it expires or the main key revokes it. The limit is per UTC day (00:00 UTC, chain time), so up to twice the limit can be spent within minutes around midnight UTC.',
   sentinel: 'The sentinel is an ordinary wallet (ECDSA), not a post-quantum key. It can only freeze the vault: whoever holds it '
     + 'cannot move funds, but can stop every outgoing transfer until the main key unfreezes. Recovery still works while frozen.',
 });

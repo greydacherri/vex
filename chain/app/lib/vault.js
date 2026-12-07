@@ -32,6 +32,9 @@ export class KeyMismatchError extends Error {
 // ----------------------------------------------------------------- revert decoding
 
 const ERRORS = {
+  [sel('BadKey()')]: () => 'BadKey: the key must be non-zero',
+  [sel('InsufficientGas()')]: () => 'InsufficientGas: the transaction gas limit is too low for the action; send it again with more gas (the leaf was not spent)',
+  [sel('NotSelf()')]: () => 'NotSelf',
   [sel('InvalidSignature()')]: () => 'InvalidSignature: the vault rejected the signature',
   [sel('LeafUsed(uint256)')]: (d) => `LeafUsed: leaf ${BigInt('0x' + d.slice(0, 64))} was already used`,
   [sel('LastLeafOnlyRotates()')]: () => 'LastLeafOnlyRotates: leaf 1023 can only rotate the key',
@@ -97,6 +100,23 @@ export const getBalance = async (url, a) => toBig(await rpc(url, 'eth_getBalance
 export const getCode = (url, a) => rpc(url, 'eth_getCode', [a, 'latest']);
 export const hasCode = async (url, a) => (await getCode(url, a)).length > 2;
 export const getChainId = async (url) => Number(await rpc(url, 'eth_chainId', []));
+
+const ACTION_FAILED_TOPIC = bytesToHex(keccak_256(enc.encode('ActionFailed(uint256,uint8,bytes)')));
+
+/**
+ * After a mined stage-1 execute: null if the action ran, else a message when the vault spent the leaf and the nonce
+ * but the transfer or migration itself failed (ActionFailed: balance too low, a recipient or token refused, ...).
+ */
+export function actionFailure(receipt, vault) {
+  for (const log of receipt.logs || []) {
+    if (log.address.toLowerCase() !== vault.toLowerCase() || log.topics[0] !== ACTION_FAILED_TOPIC) continue;
+    const d = log.data.replace(/^0x/, '');
+    const len = Number(BigInt('0x' + d.slice(128, 192)));
+    const reason = d.slice(192, 192 + 2 * len);
+    return reason.length >= 8 ? decodeRevert('0x' + reason) : 'the action ran out of its gas budget or failed without a reason';
+  }
+  return null;
+}
 
 /**
  * Vault state at one block: nonce, epoch, key, and `highestUsed`, the highest leaf used in the

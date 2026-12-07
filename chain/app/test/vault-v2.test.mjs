@@ -41,6 +41,7 @@ beforeEach(() => {
     guardians: [ALICE, '0x' + '22'.repeat(20), '0x' + '33'.repeat(20)], guardianEpoch: 5n,
     pending: { h: ZERO32, eta: 0n, source: 0 },
     registered: new Set([MAIN_HASH, NEXT_HASH].map((h) => h.toLowerCase())),
+    usedMain: new Set([MAIN_HASH.toLowerCase()]),
     lieDigest: false, frozen: false,
     estimate: 13_900_000n, estimates: [],
   };
@@ -59,6 +60,7 @@ function vaultCall(data) {
     [sel('guardianEpoch()')]: () => w(S.guardianEpoch),
     [sel('mlDsaVerifier()')]: () => w(BigInt(ML)),
     [sel('frozen()')]: () => w(S.frozen ? 1 : 0),
+    [sel('usedMainKey(bytes32)')]: () => w(S.usedMain.has(arg(0).toLowerCase()) ? 1 : 0),
     [sel('recUsedBitmap(uint256)')]: () => w(S.bitmap[Number(BigInt(arg(0)))] ?? 0n),
     [sel('guardians(uint256)')]: () => w(BigInt(S.guardians[Number(BigInt(arg(0)))])),
     [sel('pending()')]: () => S.pending.h + w(S.pending.eta).slice(2) + w(S.pending.source).slice(2),
@@ -156,6 +158,9 @@ test('prepareRecovery refuses before signing: pending proposal, wrong key, diges
   await assert.rejects(prepareRecovery({ url: URL_, chainId: CHAIN, kit: recKit, key: REC, newMainKeyHash: OTHER_HASH }), /not registered/);
   await assert.rejects(prepareRecovery({ url: URL_, chainId: CHAIN, kit: recKit, key: REC, newMainKeyHash: MAIN_HASH }), /already the main key/);
   await assert.rejects(prepareRecovery({ url: URL_, chainId: CHAIN, kit: recKit, key: REC, newMainKeyHash: ZERO32 }), /not registered|zero/);
+  S.usedMain.add(NEXT_HASH.toLowerCase());
+  await assert.rejects(prepareRecovery({ url: URL_, chainId: CHAIN, kit: recKit, key: REC, newMainKeyHash: NEXT_HASH }), /main key of this vault before/);
+  S.usedMain.delete(NEXT_HASH.toLowerCase());
   S.recRoot = w(5);
   await assert.rejects(prepareRecovery({ url: URL_, chainId: CHAIN, kit: recKit, key: REC, newMainKeyHash: NEXT_HASH }), KeyMismatchError);
   await assert.rejects(prepareRecovery({ url: URL_, chainId: CHAIN, kit: mainKit, key: REC, newMainKeyHash: NEXT_HASH }), /recovery-key kit/);
@@ -225,4 +230,14 @@ test('prepareRegistration skips a registered key, else uses the RPC estimate + 1
   assert.equal(BigInt((await prepareRegistration(URL_, ML, pk)).gas), REGISTER_GAS_FLOOR);
   S.estimate = 16_000_000n; // e.g. an Arbitrum-style chain adding a large L1 data component
   await assert.rejects(prepareRegistration(URL_, ML, pk), GasLimitError);
+});
+
+test('recoveryRejection reads RecoveryRejected from the receipt; null when a proposal was made', async () => {
+  const { recoveryRejection } = await import('../lib/vault-v2.js');
+  const topic = bytesToHex(keccak_256(new TextEncoder().encode('RecoveryRejected(bytes32,uint256,bytes4)')));
+  const data = NEXT_HASH + w(7).slice(2) + sel('RecoveryPending()').slice(2).padEnd(64, '0');
+  const r = recoveryRejection({ logs: [{ address: VAULT, topics: [topic], data }] }, VAULT);
+  assert.deepEqual(r, { leaf: 7, reason: 'a recovery proposal was already pending' });
+  assert.equal(recoveryRejection({ logs: [{ address: '0x' + '99'.repeat(20), topics: [topic], data }] }, VAULT), null);
+  assert.equal(recoveryRejection({ logs: [] }, VAULT), null);
 });

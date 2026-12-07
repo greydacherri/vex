@@ -17,7 +17,7 @@ export function renderRoleSettings(root, ctx) {
   const s = state.session;
   const vault = s.kit.vault;
   root.append(h('h2', { class: 'sub', text: 'Daily key, agents and sentinel' }),
-    h('div', { class: 'note warn', text: `${ROLE_NOTICE.all} Limits are per token per UTC day (00:00 UTC, chain time).` }));
+    h('div', { class: 'note warn', text: `${ROLE_NOTICE.all} Limits are per token per UTC day (00:00 UTC, chain time): around midnight UTC up to twice a limit can be spent within minutes.` }));
   const panel = h('div');
   const flow = h('div');
   root.append(panel, flow);

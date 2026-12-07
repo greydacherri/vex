@@ -6,7 +6,7 @@ import { validateKit, kitRole, freshMainKit, newSeed, hexToBytes, bytesToHex } f
 import { keygen, keyHash } from '../lib/mldsa.js';
 import { encodeFinalizeRecovery } from '../lib/abi.js';
 import { simulate } from '../lib/vault.js';
-import { readVaultV2, prepareRecovery } from '../lib/vault-v2.js';
+import { readVaultV2, prepareRecovery, recoveryRejection } from '../lib/vault-v2.js';
 import { shortHash, sourceLabel, isOlderRecoveryCopy, guardiansEnabled } from '../lib/v2view.js';
 import { parseAddress } from '../lib/units.js';
 import { ROLES_KEPT } from '../lib/roles-view.js';
@@ -186,10 +186,16 @@ async function recoverFlow(root, kitBox, ui, bar) {
       const tx = { to: kit.vault, data: p.calldata };
       b.status('info', 'Simulating…');
       await simulate(url, { from: await ensureAccount(), ...tx });
-      const { hash: txh } = await sendAndWait(tx, b);
-      b.status('ok', 'Proposal confirmed. The 48-hour delay has started.');
+      const { hash: txh, receipt } = await sendAndWait(tx, b);
       b.body.append(h('p', {}, 'Transaction: ', explorerLink('tx', txh)));
       b.box.classList.remove('hot');
+      const rejected = recoveryRejection(receipt, kit.vault);
+      if (rejected) {
+        // Mined, the leaf is burned, but no proposal was made (for example a guardian proposal landed first).
+        b.status('bad', `Mined, but the vault made no proposal: ${rejected.reason}. Recovery leaf ${rejected.leaf} is spent. Check the vault, then start again with the updated recovery kit.`);
+        return;
+      }
+      b.status('ok', 'Proposal confirmed. The 48-hour delay has started.');
       break;
     } catch (e) {
       b.status('bad', `${errText(e)} The leaf stays spent; re-sending is only possible for this exact proposal.`);

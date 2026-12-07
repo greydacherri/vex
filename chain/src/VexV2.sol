@@ -56,6 +56,10 @@ import {IPQVerifier} from "./interfaces/IPQVerifier.sol";
 /// counted. A stolen daily key can spend up to its limits per day until the main key replaces or disables it. The
 /// vault itself is refused as the daily key (BadPolicy): it never calls dailySpend.
 ///
+/// CALENDAR DAYS. Daily-key and agent limits are per UTC calendar day, not per rolling 24 hours: a holder can spend a
+/// full limit just before 00:00 UTC and another full limit just after it, so up to 2x a limit can leave within
+/// minutes. Set limits with that in mind (the app says so where limits are set).
+///
 /// AGENTS. Up to 8 ordinary (not post-quantum) addresses, each set by the main key (SetAgent) with its own policy:
 /// one token (address(0) = ETH), 1..8 allowed recipients, a daily limit and an expiry. An agent calls agentSpend to
 /// send its token to one of its recipients, up to its limit per UTC day, while block.timestamp < expiry. Rules for

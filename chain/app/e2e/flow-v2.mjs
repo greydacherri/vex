@@ -29,7 +29,7 @@ import {
 } from '../lib/vault.js';
 import {
   readVaultV2, prepareActionV2, prepareRecovery, prepareRegistration, predictVaultV2, mainKeyFromKit, isRegistered,
-  isRecoveryLeafUsed, RecoveryPendingError, TX_GAS_CAP, RECOVERY_DELAY,
+  isRecoveryLeafUsed, RecoveryPendingError, TX_GAS_CAP, RECOVERY_DELAY, recoveryRejection,
 } from '../lib/vault-v2.js';
 
 const CHAIN_ID = Number(process.env.E2E_CHAIN || 31337); // E2E_CHAIN + E2E_RPC: run against an anvil fork of a deployed chain
@@ -183,8 +183,8 @@ async function main() {
   assert.equal((await readVaultV2(URL, vault)).pending.eta, 0n);
   ok('Migrate refused while recovery is pending ("cancel first"); main key cancelled the proposal');
 
-  // --- a recovery signature leaves the page, then the guardians' proposal lands first: the propose reverts
-  //     (RecoveryPending) and the leaf stays burned
+  // --- a recovery signature leaves the page, then the guardians' proposal lands first: the propose is mined,
+  //     makes no proposal (RecoveryRejected, RecoveryPending) and burns leaf 1 on chain
   let burned;
   {
     const kit = await openKit(recText, PW);
@@ -198,12 +198,16 @@ async function main() {
   const stG = await readVaultV2(URL, vault);
   assert.equal(stG.pending.source, 2);
   assert.equal(stG.pending.newMainKeyHash, h2);
-  await assert.rejects(simulate(URL, { from: alice, to: vault, data: burned.calldata }), /RecoveryPending/);
-  await send('proposeRecovery while guardians pending (leaf 1)', { from: alice, to: vault, data: burned.calldata, gas: hex(1_000_000) }, { expectRevert: true });
-  assert.equal(await isRecoveryLeafUsed(URL, vault, 1), false);
+  const rj = await send('proposeRecovery while guardians pending (leaf 1)', { from: alice, to: vault, data: burned.calldata, gas: hex(1_000_000) });
+  assert.deepEqual(recoveryRejection(rj, vault), { leaf: 1, reason: 'a recovery proposal was already pending' });
+  assert.equal(await isRecoveryLeafUsed(URL, vault, 1), true);
+  const stR = await readVaultV2(URL, vault);
+  assert.equal(stR.pending.source, 2, 'the guardian proposal is untouched');
+  assert.equal(stR.pending.newMainKeyHash, h2);
+  await assert.rejects(simulate(URL, { from: alice, to: vault, data: burned.calldata }), /LeafUsed|InvalidSignature/);
   assert.deepEqual((await openKit(recText, PW)).revealed, [0, 1]);
   await assert.rejects(prepareRecovery({ url: URL, chainId: CHAIN_ID, kit: await openKit(recText, PW), key: R, newMainKeyHash: h1 }), RecoveryPendingError);
-  ok('2 of 3 guardians proposed K2; the racing recovery propose reverted (RecoveryPending); its leaf 1 stays burned');
+  ok('2 of 3 guardians proposed K2; the racing recovery propose was mined as RecoveryRejected (RecoveryPending) and burned leaf 1 on chain');
 
   // --- 48 h later anyone finalizes; never before
   const eta = stG.pending.eta;
@@ -235,10 +239,20 @@ async function main() {
   assert.equal(await getBalance(URL, vault), ETH('0.5'));
   ok('old main key K1 refused (app: not the current key; vault: WrongKey); new main key K2 withdrew 0.1 ETH');
 
-  // --- next recovery attempt: the burned leaf 1 is not reused for a different key hash
+  // --- an earlier main key can never come back: the app refuses to sign a proposal for K1 (the vault would reject it)
+  await assert.rejects(
+    prepareRecovery({ url: URL, chainId: CHAIN_ID, kit: await openKit(recText, PW), key: R, newMainKeyHash: h1 }),
+    /main key of this vault before/,
+  );
+  ok('a recovery proposal back to the earlier main key K1 is refused before signing (usedMainKey)');
+
+  // --- next recovery attempt, to a fresh key K3: the burned leaf 1 is not reused for a different key hash
+  const K3 = keygen(newSeed());
+  const h3 = keyHash(K3.pk);
+  await register(dev, K3.pk, 'register main key K3');
   {
     const kit = await openKit(recText, PW);
-    const p = await prepareRecovery({ url: URL, chainId: CHAIN_ID, kit, key: R, newMainKeyHash: h1 });
+    const p = await prepareRecovery({ url: URL, chainId: CHAIN_ID, kit, key: R, newMainKeyHash: h3 });
     assert.equal(p.leaf, 2);
     assert.equal(p.retry, false);
     assert.throws(() => checkSignable(kit, 1, p.digestHex, RECOVERY_PROPOSE, 0), LeafReuseError);

@@ -2,7 +2,7 @@
 import { CHAINS } from '../config.js';
 import * as wallet from '../lib/wallet.js';
 import { sealKit } from '../lib/kit.js';
-import { prepareAction, simulate, waitReceipt, predictVault, hasCode, readVault, kitFilename, keyId } from '../lib/vault.js';
+import { prepareAction, actionFailure, simulate, waitReceipt, predictVault, hasCode, readVault, kitFilename, keyId } from '../lib/vault.js';
 import { SigningLock } from '../lib/signlock.js';
 import { encodeCreate } from '../lib/abi.js';
 import { bytesToHex, leavesLeft } from '../lib/signer.js';
@@ -239,9 +239,16 @@ export async function runAction(parent, { kind, fields, rows, extendKit, beforeS
       b.status('info', 'Simulating…');
       await simulate(c.rpc, { from, ...tx });
       const { hash, receipt } = await sendAndWait(tx, b);
-      b.status('ok', `Confirmed in block ${Number(receipt.blockNumber)}.`);
       b.body.append(h('p', {}, 'Transaction: ', explorerLink('tx', hash)));
       b.box.classList.remove('hot');
+      const failed = actionFailure(receipt, sess.kit.vault);
+      if (failed) {
+        // The vault burned the leaf and the nonce but the action itself did not happen. Nothing more to send:
+        // fix the cause, then sign the action again (it uses the next leaf).
+        b.status('bad', `Mined in block ${Number(receipt.blockNumber)}, but the action failed: ${failed}. Nothing was moved; leaf ${p.leaf} is spent. Fix the cause and sign the action again.`);
+        return null;
+      }
+      b.status('ok', `Confirmed in block ${Number(receipt.blockNumber)}.`);
       return receipt;
     } catch (e) {
       b.status('bad', `${errText(e)} The leaf stays spent; re-sending is only possible for this exact action.`);
