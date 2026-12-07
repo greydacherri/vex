@@ -1,5 +1,5 @@
-// Hero canvas: a skewed 3D point lattice you can turn. A few points carry a small red error offset, and a red
-// arrow from the origin marks one short lattice vector, standing in for a secret key. Illustration only.
+// Hero canvas: a skewed 3D point lattice you can turn. Many points carry a small red error offset (the noise),
+// and one ringed red point near the origin stands in for the secret short vector. Illustration only.
 
 const INK = '21, 20, 18';
 const RED = '217, 68, 42';
@@ -31,8 +31,8 @@ export function startLattice(canvas, { reduced }) {
     for (let j = RANGE[1][0]; j <= RANGE[1][1]; j++)
       for (let k = RANGE[2][0]; k <= RANGE[2][1]; k++) {
         const p = comb([i, j, k]);
-        const noisy = r() < 0.1 && !(i === 0 && j === 0 && k === 0);
-        const e = noisy ? [(r() - 0.5) * 0.7, (r() - 0.5) * 0.7, (r() - 0.5) * 0.7] : null;
+        const noisy = r() < 0.11 && !(i === 0 && j === 0 && k === 0);
+        const e = noisy ? [(r() - 0.5) * 1.1, (r() - 0.5) * 1.1, (r() - 0.5) * 1.1] : null;
         idx.set(`${i},${j},${k}`, pts.length);
         pts.push({ p, e, c: [i, j, k] });
       }
@@ -44,10 +44,9 @@ export function startLattice(canvas, { reduced }) {
       if (m !== undefined) edges.push([n, m]);
     }
   }
-  const origin = idx.get('0,0,0');
   const keyEnd = comb(KEY);
 
-  let yaw = -0.62, pitch = 0.42, vy = 0, vp = 0;
+  let yaw = -1.05, pitch = 0.22, vy = 0, vp = 0;
   let w = 0, h = 0, dpr = 1, scale = 1;
   let dragging = false, lx = 0, ly = 0, raf = 0, last = 0, visible = true;
   const proj = new Float32Array(pts.length * 3);
@@ -56,7 +55,7 @@ export function startLattice(canvas, { reduced }) {
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
     const x1 = v[0] * cy + v[2] * sy, z1 = -v[0] * sy + v[2] * cy;
     const y2 = v[1] * cp - z1 * sp, z2 = v[1] * sp + z1 * cp;
-    const f = 9 / (9 + z2);
+    const f = 10 / (10 + z2);
     out[o] = w / 2 + x1 * scale * f;
     out[o + 1] = h / 2 + y2 * scale * f;
     out[o + 2] = z2;
@@ -76,8 +75,8 @@ export function startLattice(canvas, { reduced }) {
       const z = (proj[a * 3 + 2] + proj[b * 3 + 2]) / 2;
       bands[z > 1.6 ? 0 : z > -1.6 ? 1 : 2].push(a, b);
     }
-    const ba = [0.07, 0.16, 0.3];
-    ctx.lineWidth = 0.7;
+    const ba = [0.08, 0.15, 0.26];
+    ctx.lineWidth = 0.6;
     bands.forEach((list, bi) => {
       ctx.strokeStyle = `rgba(${INK}, ${ba[bi]})`;
       ctx.beginPath();
@@ -92,47 +91,39 @@ export function startLattice(canvas, { reduced }) {
     for (let n = 0; n < pts.length; n++) {
       const z = proj[n * 3 + 2];
       const t = Math.max(0, Math.min(1, (3 - z) / 6));
-      ctx.fillStyle = `rgba(${INK}, ${0.3 + t * 0.6})`;
-      ctx.beginPath(); ctx.arc(proj[n * 3], proj[n * 3 + 1], 0.9 + t * 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(${INK}, ${0.18 + t * 0.55})`;
+      ctx.beginPath(); ctx.arc(proj[n * 3], proj[n * 3 + 1], 0.7 + t * 1.2, 0, Math.PI * 2); ctx.fill();
     }
 
     // small error offsets on a few points
-    ctx.strokeStyle = `rgba(${RED}, 0.75)`; ctx.fillStyle = `rgb(${RED})`; ctx.lineWidth = 1;
+    ctx.strokeStyle = `rgba(${RED}, 0.6)`; ctx.fillStyle = `rgb(${RED})`; ctx.lineWidth = 1.4;
     for (let n = 0; n < pts.length; n++) {
       const q = pts[n];
       if (!q.e) continue;
       const [ex, ey] = pt([q.p[0] + q.e[0], q.p[1] + q.e[1], q.p[2] + q.e[2]]);
       ctx.beginPath(); ctx.moveTo(proj[n * 3], proj[n * 3 + 1]); ctx.lineTo(ex, ey); ctx.stroke();
-      ctx.beginPath(); ctx.arc(ex, ey, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ex, ey, 3, 0, Math.PI * 2); ctx.fill();
     }
 
-    // origin and the short key vector
-    const ox = proj[origin * 3], oy = proj[origin * 3 + 1];
+    // the key: one ringed red point among the noisy ones
     const [kx, ky] = pt(keyEnd);
-    ctx.strokeStyle = `rgb(${RED})`; ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(kx, ky); ctx.stroke();
-    const ang = Math.atan2(ky - oy, kx - ox);
     ctx.fillStyle = `rgb(${RED})`;
-    ctx.beginPath();
-    ctx.moveTo(kx, ky);
-    ctx.lineTo(kx - Math.cos(ang - 0.4) * 10, ky - Math.sin(ang - 0.4) * 10);
-    ctx.lineTo(kx - Math.cos(ang + 0.4) * 10, ky - Math.sin(ang + 0.4) * 10);
-    ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.arc(ox, oy, 3.2, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.arc(ox, oy, 7, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(ox, oy, 13, 0, Math.PI * 2); ctx.strokeStyle = `rgba(${RED}, 0.35)`; ctx.stroke();
+    ctx.beginPath(); ctx.arc(kx, ky, 5.5, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 1.2; ctx.strokeStyle = `rgba(${RED}, 0.75)`;
+    ctx.beginPath(); ctx.arc(kx, ky, 11, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1; ctx.strokeStyle = `rgba(${RED}, 0.3)`;
+    ctx.beginPath(); ctx.arc(kx, ky, 18, 0, Math.PI * 2); ctx.stroke();
 
     // label on a paper chip so it stays readable over the lines
-    const label = 'your key: a short vector';
+    const label = 'your key, hidden in noise';
     ctx.font = `400 ${w < 420 ? 11 : 12.5}px "JetBrains Mono", ui-monospace, monospace`;
     const tw = ctx.measureText(label).width;
-    // on the far side of the arrow head from the origin, kept inside the canvas
-    let lx0 = kx >= ox ? kx + 12 : kx - tw - 12;
-    let ly0 = ky >= oy ? ky + 18 : ky - 12;
+    // just right of the key's rings, kept inside the canvas
+    let lx0 = kx + 24 + tw + 6 <= w ? kx + 24 : kx - tw - 24;
+    let ly0 = ky + 4;
     lx0 = Math.max(6, Math.min(w - tw - 6, lx0));
     ly0 = Math.max(16, Math.min(h - 8, ly0));
-    ctx.fillStyle = 'rgba(242, 238, 229, 0.92)';
+    ctx.fillStyle = 'rgba(242, 238, 229, 0.85)';
     ctx.fillRect(lx0 - 5, ly0 - 12, tw + 10, 20);
     ctx.fillStyle = `rgb(${INK})`;
     ctx.fillText(label, lx0, ly0 + 2);
@@ -158,7 +149,7 @@ export function startLattice(canvas, { reduced }) {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     w = rect.width; h = rect.height;
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-    scale = Math.min(w, h) / 12.5;
+    scale = Math.min(w * 1.1, h) / 12.5;
     draw();
   }
 

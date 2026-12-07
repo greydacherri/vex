@@ -7,7 +7,7 @@ const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(''
 const fmt = (n) => n.toLocaleString('en-US');
 const SHOW_HEX = 520; // characters of signature hex shown before the cut
 
-export function startDemo({ input, meta, digestOut, sigOut, sigLabel, verifyOut, steps, reduced }) {
+export function startDemo({ input, meta, digestOut, sigOut, sigLabel, verifyOut, steps, reduced, onResult }) {
   const seed = new Uint8Array(32);
   crypto.getRandomValues(seed);
   const { pk, sk } = keygen(seed);
@@ -49,6 +49,7 @@ export function startDemo({ input, meta, digestOut, sigOut, sigLabel, verifyOut,
     b.textContent = ok ? 'Valid.' : 'Not valid.';
     verifyOut.append(b, ` Checked here with ML-DSA-65 verify, the same check the vault runs on-chain against your ${fmt(PK_BYTES)}-byte public key.`);
     meta.textContent = `${fmt(SIG_BYTES)} bytes · signed in ${ms} ms · a real signature, made in your browser`;
+    if (onResult) onResult({ text, digest: hex(digest), sig: sh });
     busy();
   }
 
