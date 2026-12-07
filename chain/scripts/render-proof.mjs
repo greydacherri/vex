@@ -23,6 +23,7 @@ export const END = '<!-- proof:end -->';
 
 // Networks the app supports; status text is derived from whether deployments/<id>.json exists.
 const NETWORKS = [
+  { chainId: 4663, name: 'Robinhood Chain (mainnet, not audited)', local: false },
   { chainId: 46630, name: 'Robinhood Chain Testnet', local: false },
   { chainId: 84532, name: 'Base Sepolia', local: false },
   { chainId: 31337, name: 'Local reference deployment (anvil, deterministic)', local: true },

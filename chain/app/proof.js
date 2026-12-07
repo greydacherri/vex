@@ -2,6 +2,11 @@
 export const PROOF = {
   "networks": [
     {
+      "chainId": 4663,
+      "name": "Robinhood Chain (mainnet, not audited)",
+      "deployed": false
+    },
+    {
       "chainId": 46630,
       "name": "Robinhood Chain Testnet",
       "deployed": true,

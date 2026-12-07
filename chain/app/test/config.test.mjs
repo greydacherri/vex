@@ -14,7 +14,7 @@ test('CSP is exactly default-src self; connect-src = config RPCs + scan RPCs + m
   assert.deepEqual(dirs['form-action'], ["'none'"]);
   assert.deepEqual(dirs['default-src'], ["'self'"]);
   assert.deepEqual(dirs['script-src'], ["'self'"]);
-  const want = [...Object.values(CHAINS).map((c) => c.rpc), ...SCAN_RPCS.map((r) => r.url), 'https://mempool.space'].sort();
+  const want = [...new Set([...Object.values(CHAINS).map((c) => c.rpc), ...SCAN_RPCS.map((r) => r.url), 'https://mempool.space'])].sort();
   assert.deepEqual([...dirs['connect-src']].sort(), want);
 });
 

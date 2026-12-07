@@ -3,6 +3,17 @@
 // (and keep the CSP connect-src in index.html equal to the `rpc` values here + mempool.space;
 // test/config.test.mjs checks both).
 export const CHAINS = {
+  4663: {
+    name: 'Robinhood Chain',
+    rpc: 'https://rpc.mainnet.chain.robinhood.com', // per https://docs.robinhood.com/chain/connecting
+    explorer: 'https://robinhoodchain.blockscout.com',
+    currency: 'ETH',
+    mainnet: true, // real funds: the app warns that the contracts are not audited
+    factory: null, // not deployed yet
+    verifier: null,
+    factoryV2: null,
+    mlDsaVerifier: null,
+  },
   46630: {
     name: 'Robinhood Chain Testnet',
     rpc: 'https://rpc.testnet.chain.robinhood.com',

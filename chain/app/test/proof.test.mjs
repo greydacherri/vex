@@ -67,7 +67,9 @@ test('docs make no token, price, quantum-proof, audited or mainnet claims', () =
     assert.ok(at >= 0, `${u.pathname}: anchor "Vex (testnet)" missing, the check would see nothing`);
     const chainPart = t.slice(at);
     assert.doesNotMatch(chainPart, /x402|airdrop|\bAPY\b|price target|quantum[- ]proof|(?<!not )(?<!un)\baudited\b/i, u.pathname);
-    assert.doesNotMatch(chainPart.replace(/read-only mainnet RPCs/g, ''), /mainnet/i, u.pathname);
+    // A mainnet may only be named with its "not audited" label (Robinhood Chain, deployed unaudited on the owner's
+    // decision, 2026-12-08).
+    assert.doesNotMatch(chainPart.replace(/read-only mainnet RPCs|mainnet, not audited/g, ''), /mainnet/i, u.pathname);
     assert.doesNotMatch(chainPart.replace(/no presale|nothing to buy/gi, ''), /\bpresale\b/i, u.pathname);
   }
 });

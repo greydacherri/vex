@@ -175,8 +175,9 @@ function alertBar(text) {
 function renderHeader() {
   const c = CHAINS[state.chainId];
   const note = $('chainNote');
-  note.hidden = !!c.factory;
-  note.textContent = c.factory ? '' : `Vex is not deployed on ${c.name} yet. Choose another network.`;
+  note.hidden = !!c.factory && !c.mainnet;
+  note.textContent = !c.factory ? `Vex is not deployed on ${c.name} yet. Choose another network.`
+    : c.mainnet ? `${c.name} uses real funds. The Vex contracts are not audited and cannot be fixed once deployed: a bug can lose what is in a vault for good. Only deposit amounts you can afford to lose.` : '';
   const btn = $('connect');
   btn.textContent = state.account ? short(state.account) : 'Connect wallet';
   for (const a of document.querySelectorAll('#tabs a.needs-vault')) a.classList.toggle('disabled', !state.session);
@@ -186,8 +187,9 @@ function renderHeader() {
 
 function setupHeader() {
   const sel = $('chain');
-  // testnets first, local anvil last (numeric keys would otherwise sort 31337 first)
-  for (const [id, c] of Object.entries(CHAINS).sort(([a], [b]) => (a === '31337') - (b === '31337'))) {
+  // testnets first, then mainnets, local anvil last (numeric keys would otherwise sort 4663 and 31337 first)
+  const rank = ([id, c]) => (id === '31337' ? 2 : c.mainnet ? 1 : 0);
+  for (const [id, c] of Object.entries(CHAINS).sort((a, b) => rank(a) - rank(b))) {
     sel.append(h('option', { value: id, text: `${c.name}${c.factory ? '' : ' (not deployed yet)'}` }));
   }
   const saved = Number(sessionStorage.getItem('vex.chain'));
