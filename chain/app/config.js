@@ -8,10 +8,10 @@ export const CHAINS = {
     rpc: 'https://rpc.testnet.chain.robinhood.com',
     explorer: 'https://explorer.testnet.chain.robinhood.com',
     currency: 'ETH',
-    factory: null, // not deployed yet (the deploy from 430b1e7 is superseded: deployments/superseded/)
-    verifier: null,
-    factoryV2: null,
-    mlDsaVerifier: null,
+    factory: '0xEF331F02F3D976BEe04f9e76D8f2d18078A8a18E', // deployments/46630.json
+    verifier: '0xA81206b34F33E8f952f54E8642f6Ae258a3Ff663',
+    factoryV2: '0x498e39586D0a8E91CB2e1Ff25c02A66cDE517C89',
+    mlDsaVerifier: '0x3372C1dc4D13b985d603f0347379e0BA1E540d97',
   },
   84532: {
     name: 'Base Sepolia',

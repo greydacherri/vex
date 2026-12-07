@@ -159,7 +159,8 @@ These are by design; they are stated in the contract headers and in the app.
 ## Deployments
 
 - **Nothing on mainnet.**
-- **Robinhood Chain Testnet (46630).** The deploy from `430b1e7` predates these fixes and is superseded
-  (`deployments/superseded/`). It will be redeployed from the audited commit.
+- **Robinhood Chain Testnet (46630).** Built from `a9c8613` (`deployments/46630.json`). `scripts/check-deployment.mjs`
+  passes against it, and the three e2e flows pass on an anvil fork of it. The older deploy from `430b1e7` predates
+  these fixes and is superseded (`deployments/superseded/`). The mainnet deploy will be built from the audited commit.
 - **Local reference.** `deployments/31337.json` (anvil, deterministic addresses) is built from `9839ab6`.
   `scripts/check-deployment.mjs` passes against it.
