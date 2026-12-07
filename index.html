@@ -5,7 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Vex: a vault contract on EVM chains, controlled with post-quantum signatures. No token.">
+<meta name="description" content="Vex is an experimental vault contract on EVM testnets that you control with post-quantum signatures. Not audited. Testnet only. No token.">
 <meta name="theme-color" content="#f2eee5">
 <title>Vex · an on-chain vault with post-quantum keys (testnet)</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 fill=%27%23151412%27/%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%275%27 fill=%27%23e2432a%27/%3E%3C/svg%3E">
@@ -24,11 +24,12 @@
   <nav class="links" aria-label="Sections">
     <a href="#see">How it works</a>
     <a href="#keys">Keys</a>
-    <a href="#attack">Exposure</a>
+    <a href="#roles">Roles</a>
     <a href="#proof">Proof</a>
     <a href="chain/app/#scan">Scan</a>
     <a href="chain/app/#docs">Docs</a>
   </nav>
+  <span class="who" title="Experimental, not audited. Use throwaway testnet funds only.">Testnet only</span>
   <a class="chip ink nav-app" href="chain/app/">Open the app</a>
 </header>
 
@@ -38,12 +39,13 @@
     <div class="copy">
       <div class="eb">On-chain vault · post-quantum keys</div>
       <h1><span class="ln"><span>Sign with</span></span><span class="ln"><span>lattices,</span></span><span class="ln"><em>not curves.</em></span></h1>
-      <p class="lede">A vault contract on EVM chains, controlled with post-quantum signatures. Keys are made in your browser and stored on your device as encrypted kit files. No server, no analytics, no token.</p>
+      <p class="lede">Vex is a vault contract on EVM testnets that you control with post-quantum signatures. Its keys are made and used in your browser and saved on your device as encrypted kit files. There is no server, no analytics and no token.</p>
       <div class="cta"><a class="btn" href="chain/app/">Open the app</a><a class="ul" href="#see">How it works</a></div>
+      <div class="ca" role="note"><span class="ca-k">Experimental · not audited · testnet only</span><span class="ca-note">Use throwaway testnet funds. Do not deposit anything you want to keep.</span></div>
     </div>
     <div class="orb">
       <canvas id="lattice" tabindex="0" role="img" aria-label="A rotating 3D lattice with a hidden key point. Drag to turn it."></canvas>
-      <p class="orb-cap mono">ML-DSA hides your key in a noisy lattice like this, in hundreds of dimensions. Finding it is believed hard even for a quantum computer. Drag to turn.</p>
+      <p class="orb-cap mono">ML-DSA's security rests on lattice problems: the public key hides a short secret vector in a lattice of many hundreds of dimensions, and finding it is believed to be hard even for a quantum computer. This one has three. Drag to turn it.</p>
     </div>
   </div>
 
@@ -53,11 +55,11 @@
     <div class="pipe-copy">
       <div class="eb">How it works · live demo</div>
       <h2>What the chain <em>actually sees.</em></h2>
-      <p>Type an action. Your browser hashes and signs it with a throwaway ML-DSA-65 key, the scheme a V2 vault's main key uses. The vault sees only the signature and checks it on-chain before moving anything.</p>
+      <p>Type an action. Your browser hashes it and signs the hash with a throwaway ML-DSA-65 key, the same algorithm a V2 vault's main key uses. The vault never sees your key, only the signature, and checks it on-chain before it moves anything.</p>
       <label class="try"><span>Your action</span><input id="live-in" maxlength="120" value="Send 0.4 ETH to my savings address" autocomplete="off" spellcheck="false"></label>
       <div class="meta mono" id="live-meta" aria-live="polite">Preparing a throwaway key…</div>
       <div class="ok">Only your key can sign.</div>
-      <p class="fine">Demo only: nothing is sent, and the key is gone when you leave. The real vault also signs over its address, network and nonce.</p>
+      <p class="fine">A demo only: nothing is sent anywhere, and the key is forgotten when you leave. The real vault hashes a typed action together with the vault's address, network and nonce.</p>
     </div>
     <div class="pipe-art">
       <canvas id="pipe" aria-label="Letters of your action turning into signature bytes on their way to the vault"></canvas>
@@ -83,10 +85,11 @@
     <div class="hn-copy">
       <div class="eb">Public-key exposure</div>
       <h2>Every signature <em>leaves a trace.</em></h2>
-      <p>A wallet's first transaction reveals its public key on-chain. Harmless today. A large quantum computer running Shor's algorithm could turn that public key back into the private key.</p>
+      <p>An ordinary wallet's address is a hash of its public key. The first time it signs a transaction, the public key itself becomes readable on-chain. Today that is harmless. A large quantum computer running Shor's algorithm could turn an exposed elliptic-curve public key back into its private key.</p>
+      <p>The scanner in the app checks whether an address has already shown its key: an EVM address that has sent a transaction, or a Bitcoin address that has spent or is taproot.</p>
       <button class="btn" id="attack-run" type="button">Run the attack</button>
       <p class="scan-l"><a class="ul" href="chain/app/#scan">Scan an address</a></p>
-      <p class="fine">Illustration. Left: what Shor's algorithm would do to an exposed key. Right: a real ML-DSA-65 signature made in your browser. The scanner sends the address you check to public RPC endpoints (mempool.space for Bitcoin).</p>
+      <p class="fine">Illustration. Left: what Shor's algorithm would do to an exposed key. Right: a real ML-DSA-65 signature made in your browser. The scanner runs in the app. To read an address's history it sends that address to public RPC endpoints, and to mempool.space for Bitcoin. It changes nothing.</p>
     </div>
     <div class="duel">
       <div class="lane" id="lane-old">
@@ -107,13 +110,13 @@
   <section class="products wrap" id="keys">
     <div class="eb">One vault, six keys</div>
     <h2 class="phead-h">Three keys can change who holds it. <em>Three roles never can.</em></h2>
-    <a class="prod" href="chain/app/#create"><span class="num mono">01</span><div><h3>Main key <span class="tag mono">ML-DSA-65</span></h3><p>Signs every transfer and settings change. ML-DSA-65 (NIST FIPS 204) is designed to resist quantum attacks, not guaranteed to.</p></div><svg class="art a-note" viewBox="0 0 200 120" aria-hidden="true"><rect x="20" y="10" width="160" height="100" fill="#fbf9f4" stroke="#151412" stroke-width="1.5"/><g class="plain"><text x="34" y="38">Send 0.4 ETH</text><text x="34" y="58">Set a daily limit</text><text x="34" y="78">Add a guardian</text></g><g class="hexed"><text x="34" y="38">9f3a 0c7e 51d2 b8</text><text x="34" y="58">e104 7a9c 33f0 6d</text><text x="34" y="78">c2b9 18ee 4a07 f5</text></g><rect class="scan" x="20" y="10" width="4" height="100" fill="#e2432a"/></svg><span class="go">Open</span></a>
-    <a class="prod" href="chain/app/#recovery"><span class="num mono">02</span><div><h3>Recovery key <span class="tag mono">hash-based · offline</span></h3><p>A hash-based key (WOTS+, Merkle tree of 1,024 leaves) kept offline. It can propose a new main key, effective after 48 hours unless the main key cancels.</p></div><svg class="art a-cap" viewBox="0 0 200 120" aria-hidden="true"><circle cx="100" cy="60" r="44" fill="none" stroke="#151412" stroke-opacity=".2" stroke-width="6"/><circle class="ring" cx="100" cy="60" r="44" fill="none" stroke="#e2432a" stroke-width="6" stroke-dasharray="276" stroke-dashoffset="276" transform="rotate(-90 100 60)"/><g class="hand"><line x1="100" y1="60" x2="100" y2="28" stroke="#151412" stroke-width="2"/></g><g class="hand2"><line x1="100" y1="60" x2="122" y2="60" stroke="#151412" stroke-width="3"/></g><circle cx="100" cy="60" r="4" fill="#151412"/><rect x="88" y="96" width="24" height="16" fill="#151412"/><path d="M93 96 v-6 a7 7 0 0 1 14 0 v6" fill="none" stroke="#151412" stroke-width="2"/><text x="146" y="22">48 h</text></svg><span class="go">Open</span></a>
-    <a class="prod" href="chain/app/#guardian"><span class="num mono">03</span><div><h3>Guardians <span class="tag mono">2 of 3</span></h3><p>Three wallets you trust. Any two can approve a new main key. Same 48-hour wait, and the main key can cancel.</p></div><svg class="art a-rooms" viewBox="0 0 200 120" aria-hidden="true"><path id="ra" d="M40 90 Q100 0 160 90" fill="none" stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5"/><path id="rb" d="M160 90 Q100 120 40 90" fill="none" stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5"/><path id="rc" d="M100 26 L160 90" fill="none" stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5"/><g class="env"><circle r="4.5" fill="#e2432a"/><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#ra"/></animateMotion></g><g class="env"><circle r="4.5" fill="#151412"/><animateMotion dur="2.6s" begin="1.3s" repeatCount="indefinite"><mpath href="#rb"/></animateMotion></g><g class="env"><circle r="4.5" fill="#e2432a"/><animateMotion dur="2s" begin=".6s" repeatCount="indefinite"><mpath href="#rc"/></animateMotion></g><circle cx="40" cy="90" r="11" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle cx="160" cy="90" r="11" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle cx="100" cy="26" r="11" fill="#151412"/></svg><span class="go">Open</span></a>
-    <p class="roles-note mono" id="roles">Limited roles: ordinary wallets, not post-quantum, capped and revocable by the main key.</p>
-    <a class="prod" href="chain/app/#spend"><span class="num mono">04</span><div><h3>Daily key <span class="tag mono">optional</span></h3><p>An everyday wallet that spends up to your limit, per token per UTC day. If stolen, the thief gets at most that limit daily until you revoke it.</p></div><svg class="art a-daily" viewBox="0 0 200 120" aria-hidden="true"><rect x="20" y="46" width="160" height="28" fill="#fbf9f4" stroke="#151412" stroke-width="1.5"/><rect class="fill" x="22" y="48" width="118" height="24" fill="#e2432a"/><line x1="140" y1="34" x2="140" y2="86" stroke="#151412" stroke-width="2"/><text x="122" y="28">limit</text><text x="20" y="104">00:00</text><text x="146" y="104">24:00</text></svg><span class="go">Open</span></a>
-    <a class="prod" href="chain/app/#spend"><span class="num mono">05</span><div><h3>Agents <span class="tag mono">up to 8</span></h3><p>Keys for bots and scripts, each bound to one token, up to 8 recipients, a daily limit and an expiry. Nothing outside those bounds.</p></div><svg class="art a-agent" viewBox="0 0 200 120" aria-hidden="true"><rect x="22" y="44" width="40" height="32" fill="#151412"/><text class="inv" x="30" y="64">bot</text><g stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5" fill="none"><path d="M62 60 L160 22"/><path d="M62 60 L160 60"/><path d="M62 60 L160 98"/></g><circle class="dot d1" cx="160" cy="22" r="7" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle class="dot d2" cx="160" cy="60" r="7" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle class="dot d3" cx="160" cy="98" r="7" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle class="pk" r="3.5" fill="#e2432a"><animateMotion dur="2.4s" repeatCount="indefinite" path="M62 60 L160 60"/></circle><circle class="pk" r="3.5" fill="#e2432a"><animateMotion dur="2.4s" begin=".8s" repeatCount="indefinite" path="M62 60 L160 22"/></circle><circle class="pk" r="3.5" fill="#e2432a"><animateMotion dur="2.4s" begin="1.6s" repeatCount="indefinite" path="M62 60 L160 98"/></circle></svg><span class="go">Open</span></a>
-    <a class="prod" href="chain/app/#sentinel"><span class="num mono">06</span><div><h3>Sentinel <span class="tag mono">freeze only</span></h3><p>Can only freeze. Freezing stops outgoing transfers, not recovery. Only the main key unfreezes. A stolen sentinel can never move funds.</p></div><svg class="art a-freeze" viewBox="0 0 200 120" aria-hidden="true"><line x1="10" y1="60" x2="190" y2="60" stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5"/><circle class="pk" r="3.5" fill="#e2432a"><animateMotion dur="1.8s" repeatCount="indefinite" path="M10 60 L72 60"/></circle><circle class="halo" cx="100" cy="60" r="34" fill="none" stroke="#e2432a" stroke-width="1.5"/><circle cx="100" cy="60" r="26" fill="#f2eee5" stroke="#e2432a" stroke-width="2"/><rect x="90" y="47" width="6" height="26" fill="#e2432a"/><rect x="104" y="47" width="6" height="26" fill="#e2432a"/></svg><span class="go">Open</span></a>
+    <a class="prod" href="chain/app/#create"><span class="num mono">01</span><div><h3>Main key <span class="tag mono">ML-DSA-65</span></h3><p>Signs every transfer and every settings change. ML-DSA-65 is the NIST standard FIPS 204, designed to resist quantum attacks. Designed to, not guaranteed to.</p></div><svg class="art a-note" viewBox="0 0 200 120" aria-hidden="true"><rect x="20" y="10" width="160" height="100" fill="#fbf9f4" stroke="#151412" stroke-width="1.5"/><g class="plain"><text x="34" y="38">Send 0.4 ETH</text><text x="34" y="58">Set a daily limit</text><text x="34" y="78">Add a guardian</text></g><g class="hexed"><text x="34" y="38">9f3a 0c7e 51d2 b8</text><text x="34" y="58">e104 7a9c 33f0 6d</text><text x="34" y="78">c2b9 18ee 4a07 f5</text></g><rect class="scan" x="20" y="10" width="4" height="100" fill="#e2432a"/></svg><span class="go">Open</span></a>
+    <a class="prod" href="chain/app/#recovery"><span class="num mono">02</span><div><h3>Recovery key <span class="tag mono">hash-based · offline</span></h3><p>A hash-based one-time-signature key (WOTS+ in a Merkle tree, 1,024 leaves) that you keep offline. It can propose a new main key, which takes effect after 48 hours unless the main key cancels.</p></div><svg class="art a-cap" viewBox="0 0 200 120" aria-hidden="true"><circle cx="100" cy="60" r="44" fill="none" stroke="#151412" stroke-opacity=".2" stroke-width="6"/><circle class="ring" cx="100" cy="60" r="44" fill="none" stroke="#e2432a" stroke-width="6" stroke-dasharray="276" stroke-dashoffset="276" transform="rotate(-90 100 60)"/><g class="hand"><line x1="100" y1="60" x2="100" y2="28" stroke="#151412" stroke-width="2"/></g><g class="hand2"><line x1="100" y1="60" x2="122" y2="60" stroke="#151412" stroke-width="3"/></g><circle cx="100" cy="60" r="4" fill="#151412"/><rect x="88" y="96" width="24" height="16" fill="#151412"/><path d="M93 96 v-6 a7 7 0 0 1 14 0 v6" fill="none" stroke="#151412" stroke-width="2"/><text x="146" y="22">48 h</text></svg><span class="go">Open</span></a>
+    <a class="prod" href="chain/app/#guardian"><span class="num mono">03</span><div><h3>Guardians <span class="tag mono">2 of 3</span></h3><p>Three ordinary wallets you trust, such as family or teammates. Two of them can approve a new main key. The same 48-hour wait applies, and the main key can cancel.</p></div><svg class="art a-rooms" viewBox="0 0 200 120" aria-hidden="true"><path id="ra" d="M40 90 Q100 0 160 90" fill="none" stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5"/><path id="rb" d="M160 90 Q100 120 40 90" fill="none" stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5"/><path id="rc" d="M100 26 L160 90" fill="none" stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5"/><g class="env"><circle r="4.5" fill="#e2432a"/><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#ra"/></animateMotion></g><g class="env"><circle r="4.5" fill="#151412"/><animateMotion dur="2.6s" begin="1.3s" repeatCount="indefinite"><mpath href="#rb"/></animateMotion></g><g class="env"><circle r="4.5" fill="#e2432a"/><animateMotion dur="2s" begin=".6s" repeatCount="indefinite"><mpath href="#rc"/></animateMotion></g><circle cx="40" cy="90" r="11" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle cx="160" cy="90" r="11" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle cx="100" cy="26" r="11" fill="#151412"/></svg><span class="go">Open</span></a>
+    <p class="roles-note mono" id="roles">Limited roles. Ordinary wallets, not post-quantum, with power capped by the main key, which can revoke them at any time.</p>
+    <a class="prod" href="chain/app/#spend"><span class="num mono">04</span><div><h3>Daily key <span class="tag mono">optional</span></h3><p>An everyday wallet that may spend up to a limit you set, per token and per UTC day. If it is stolen, the thief gets at most that limit each day until you revoke it.</p></div><svg class="art a-daily" viewBox="0 0 200 120" aria-hidden="true"><rect x="20" y="46" width="160" height="28" fill="#fbf9f4" stroke="#151412" stroke-width="1.5"/><rect class="fill" x="22" y="48" width="118" height="24" fill="#e2432a"/><line x1="140" y1="34" x2="140" y2="86" stroke="#151412" stroke-width="2"/><text x="122" y="28">limit</text><text x="20" y="104">00:00</text><text x="146" y="104">24:00</text></svg><span class="go">Open</span></a>
+    <a class="prod" href="chain/app/#spend"><span class="num mono">05</span><div><h3>Agents <span class="tag mono">up to 8</span></h3><p>Keys for bots and scripts. Each is tied to one token, up to 8 recipients, a daily limit and an expiry time. Outside those bounds it can do nothing.</p></div><svg class="art a-agent" viewBox="0 0 200 120" aria-hidden="true"><rect x="22" y="44" width="40" height="32" fill="#151412"/><text class="inv" x="30" y="64">bot</text><g stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5" fill="none"><path d="M62 60 L160 22"/><path d="M62 60 L160 60"/><path d="M62 60 L160 98"/></g><circle class="dot d1" cx="160" cy="22" r="7" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle class="dot d2" cx="160" cy="60" r="7" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle class="dot d3" cx="160" cy="98" r="7" fill="#f2eee5" stroke="#151412" stroke-width="1.5"/><circle class="pk" r="3.5" fill="#e2432a"><animateMotion dur="2.4s" repeatCount="indefinite" path="M62 60 L160 60"/></circle><circle class="pk" r="3.5" fill="#e2432a"><animateMotion dur="2.4s" begin=".8s" repeatCount="indefinite" path="M62 60 L160 22"/></circle><circle class="pk" r="3.5" fill="#e2432a"><animateMotion dur="2.4s" begin="1.6s" repeatCount="indefinite" path="M62 60 L160 98"/></circle></svg><span class="go">Open</span></a>
+    <a class="prod" href="chain/app/#sentinel"><span class="num mono">06</span><div><h3>Sentinel <span class="tag mono">freeze only</span></h3><p>A wallet that can only freeze. Freezing stops every outgoing transfer but not recovery, and only the main key can unfreeze. A stolen sentinel can never move funds.</p></div><svg class="art a-freeze" viewBox="0 0 200 120" aria-hidden="true"><line x1="10" y1="60" x2="190" y2="60" stroke="#151412" stroke-opacity=".3" stroke-dasharray="3 5"/><circle class="pk" r="3.5" fill="#e2432a"><animateMotion dur="1.8s" repeatCount="indefinite" path="M10 60 L72 60"/></circle><circle class="halo" cx="100" cy="60" r="34" fill="none" stroke="#e2432a" stroke-width="1.5"/><circle cx="100" cy="60" r="26" fill="#f2eee5" stroke="#e2432a" stroke-width="2"/><rect x="90" y="47" width="6" height="26" fill="#e2432a"/><rect x="104" y="47" width="6" height="26" fill="#e2432a"/></svg><span class="go">Open</span></a>
   </section>
 
   <section class="facts wrap" id="proof" aria-label="Proof in numbers">
@@ -138,6 +141,7 @@
         <tr><td>Per-day spending limits</td><td>No</td><td>Not by default</td><td class="us">Daily key and agents, per token</td></tr>
         <tr><td>Freeze outgoing transfers</td><td>No</td><td>Not by default</td><td class="us">Sentinel freezes, main key unfreezes</td></tr>
         <tr><td>Gas per transfer</td><td>Low</td><td>Moderate</td><td class="us" id="cmp-gas">High</td></tr>
+        <tr><td>Audited</td><td>Varies by wallet</td><td>Major ones, yes</td><td class="us">Not yet</td></tr>
       </tbody>
     </table>
   </section>
@@ -146,10 +150,11 @@
     <div class="eb">Made for</div>
     <h2>Money that should <em>outlive its keys.</em></h2>
     <div class="grid3">
-      <div class="card"><span class="num mono">A</span><h3>Long-term holdings</h3><p>Funds you rarely touch, behind a post-quantum main key, with an offline recovery key as backup.</p></div>
-      <div class="card"><span class="num mono">B</span><h3>Families and small teams</h3><p>Three trusted guardians. Any two can move the vault to a new main key. The 48-hour wait lets the owner cancel.</p></div>
-      <div class="card"><span class="num mono">C</span><h3>Bots and agents</h3><p>A script gets its own key: one token, a few recipients, a daily budget, an expiry. A leak costs at most that budget per day until you revoke it.</p></div>
+      <div class="card"><span class="num mono">A</span><h3>Long-term holdings</h3><p>Funds you rarely touch, behind a post-quantum main key, with an offline recovery key in a drawer for the day a kit file goes missing.</p></div>
+      <div class="card"><span class="num mono">B</span><h3>Families and small teams</h3><p>Three people you trust as guardians. Any two of them can move the vault to a new main key, and the 48-hour wait gives the owner time to cancel.</p></div>
+      <div class="card"><span class="num mono">C</span><h3>Bots and agents</h3><p>Give a script its own key with one token, a short list of recipients, a daily budget and an expiry. If the key leaks, the thief can spend that budget per day, only to those recipients, until you revoke it or it expires.</p></div>
     </div>
+    <p class="fine">All of this runs on testnets only, with test funds, while the code is unaudited.</p>
   </section>
 
   <section class="cta-band wrap"><h3>Try it on testnet.</h3><div class="row"><a class="btn" href="chain/app/">Open the app</a><a class="ul" href="chain/app/#docs">Read the docs</a></div></section>
@@ -157,7 +162,7 @@
 </main>
 
 <footer class="foot wrap">
-  <div class="fcol"><span class="brand small">Vex</span><p>No token, no presale. Anything sold under this name is a scam.</p><div class="mono net">Own files only. No analytics, no cookies.</div></div>
+  <div class="fcol"><span class="brand small">Vex</span><p class="foot-warn">Experimental · not audited · testnet only</p><p>Vex has no token and no presale. Anything sold under this name is a scam.</p><div class="mono net">This page loads only its own files. No analytics, no cookies.</div></div>
   <div class="fcol"><h5>Use it</h5><a href="chain/app/">Open the app</a><a href="chain/app/#create">Create a vault</a><a href="chain/app/#scan">Scan an address</a></div>
   <div class="fcol"><h5>Read it</h5><a href="chain/app/#docs">Docs</a><a href="README.md">README</a><a href="chain/README.md">Contracts and tests</a></div>
   <div class="fcol"><h5>Inside</h5><span class="mono">ML-DSA-65 · FIPS 204</span><span class="mono">WOTS+ · Merkle, 1,024 leaves</span><span class="mono">Keccak-256</span></div>
