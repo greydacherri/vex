@@ -210,6 +210,22 @@ function setupHeader() {
     }
     emit();
   });
+  // Wallet picker: shown when more than one wallet announced itself (EIP-6963), e.g. OKX Wallet next to MetaMask.
+  const wsel = $('walletSel');
+  const fillWallets = () => {
+    const list = wallet.wallets();
+    wsel.replaceChildren(...list.map((w) => h('option', { value: w.id, text: w.name })));
+    const cur = wallet.chosenWallet();
+    if (cur) wsel.value = cur;
+    wsel.hidden = $('walletSelL').hidden = list.length < 2;
+  };
+  wsel.addEventListener('change', () => {
+    try { wallet.chooseWallet(wsel.value); } catch (e) { alert(errText(e)); }
+    state.account = null;
+    emit();
+  });
+  wallet.onWalletsChange(fillWallets);
+  fillWallets();
   wallet.onChange(async () => {
     try {
       const accts = await wallet.provider().request({ method: 'eth_accounts' });

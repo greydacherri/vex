@@ -1,13 +1,59 @@
-// EIP-1193 wallet wiring (window.ethereum). The wallet only sends transactions; every read goes
-// to the configured RPC through rpc.js.
+// EIP-1193 wallet wiring. Wallets are found through EIP-6963 (each installed wallet announces itself: OKX Wallet,
+// MetaMask, Rabby, ...), with window.ethereum / window.okxwallet as the fallback for wallets that do not announce.
+// When several wallets are installed the user picks one (wallets() + chooseWallet(), shown in the header).
+// The wallet only sends transactions; every read goes to the configured RPC through rpc.js.
 import { CHAINS } from '../config.js';
 
 const hexId = (id) => '0x' + Number(id).toString(16);
+const STORE_KEY = 'vex.wallet';
+
+/** id (rdns, else uuid) -> { info: { name, rdns, uuid }, provider } */
+const announced = new Map();
+const listListeners = new Set();
+// Declared before the announce listener below: wallets announce synchronously while this module loads.
+let changeHandler = null;
+let bound = null;
+let chosen = null;
+try { chosen = globalThis.localStorage?.getItem(STORE_KEY) ?? null; } catch { chosen = null; }
+
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('eip6963:announceProvider', (ev) => {
+    const d = ev && ev.detail;
+    if (!d || !d.info || !d.provider || typeof d.provider.request !== 'function') return;
+    const id = String(d.info.rdns || d.info.uuid || d.info.name);
+    announced.set(id, { info: { name: String(d.info.name || id), rdns: d.info.rdns, uuid: d.info.uuid }, provider: d.provider });
+    rebind();
+    for (const f of listListeners) f();
+  });
+  globalThis.dispatchEvent(new Event('eip6963:requestProvider'));
+}
+
+/** Installed wallets that announced themselves: [{ id, name }]. */
+export function wallets() {
+  return [...announced].map(([id, w]) => ({ id, name: w.info.name }));
+}
+
+/** The id of the wallet in use, or null for the browser default (window.ethereum). */
+export function chosenWallet() {
+  return chosen && announced.has(chosen) ? chosen : (announced.size === 1 ? [...announced.keys()][0] : null);
+}
+
+/** Use the announced wallet `id` from now on (remembered in this browser). */
+export function chooseWallet(id) {
+  if (!announced.has(id)) throw new Error('That wallet is not installed or not enabled.');
+  chosen = id;
+  try { globalThis.localStorage?.setItem(STORE_KEY, id); } catch { /* private mode: keep it for this page only */ }
+  rebind();
+}
+
+/** Call `f` whenever a wallet announces itself (to refresh a wallet picker). */
+export function onWalletsChange(f) { listListeners.add(f); }
 
 export function provider() {
-  const p = globalThis.ethereum;
+  const id = chosenWallet();
+  const p = id ? announced.get(id).provider : (globalThis.ethereum ?? globalThis.okxwallet);
   if (!p || typeof p.request !== 'function') {
-    throw new Error('No browser wallet found. Install or enable an EIP-1193 wallet to send transactions.');
+    throw new Error('No browser wallet found. Install or enable a browser wallet (OKX Wallet, MetaMask, ...) to send transactions.');
   }
   return p;
 }
@@ -57,10 +103,24 @@ export async function sendTransaction(chainId, { from, to, data, value, gas }) {
   return provider().request({ method: 'eth_sendTransaction', params: [tx] });
 }
 
+/** Listen for account and chain changes of the wallet in use (moves along when another wallet is chosen). */
 export function onChange(handler) {
-  const p = globalThis.ethereum;
-  if (p && typeof p.on === 'function') {
-    p.on('accountsChanged', handler);
-    p.on('chainChanged', handler);
+  changeHandler = handler;
+  rebind();
+}
+function rebind() {
+  if (!changeHandler) return;
+  let p = null;
+  try { p = provider(); } catch { p = null; }
+  if (p === bound) return;
+  if (bound && typeof bound.removeListener === 'function') {
+    bound.removeListener('accountsChanged', changeHandler);
+    bound.removeListener('chainChanged', changeHandler);
   }
+  bound = p;
+  if (p && typeof p.on === 'function') {
+    p.on('accountsChanged', changeHandler);
+    p.on('chainChanged', changeHandler);
+  }
+  changeHandler();
 }
