@@ -35,7 +35,8 @@ export function renderOpen(root, ctx) {
       await open(ta.value, pw.value, s, bar, root);
       pw.value = '';
       await ctx.refreshVault();
-      ctx.go(state.session.retired ? 'open' : 'withdraw');
+      // A retired kit stays on this screen so the reason set in the kit box stays visible (re-rendering would wipe it).
+      if (!state.session.retired) ctx.go('withdraw');
     } catch (e) {
       s.status('bad', errText(e));
     } finally {
