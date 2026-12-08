@@ -94,3 +94,7 @@
 .cs-link{border-bottom:1.5px solid transparent;transition:border-color .15s}
 .cs-link:hover,.cs-link:focus-visible{border-bottom-color:var(--red)}
 @media (max-width:600px){.chainstrip{gap:8px 12px;font-size:13px}.cs-sep{display:none}.cs-k{flex-basis:100%;margin-top:4px}.cs-k:first-child{margin-top:0}}
+
+/* logo next to the wordmark */
+.brand{display:inline-flex;align-items:center;gap:10px}
+.brand .logo{display:block;flex:none;border-radius:8px}
