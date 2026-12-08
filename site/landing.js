@@ -47,16 +47,49 @@ function fillFacts() {
   const hours = fin && fin.label.match(/after (\d+) h/);
   set('delay', hours ? `${hours[1]} h` : '');
 
+  // Mainnets share one set of addresses, so they are listed once as a group with the addresses below them;
+  // testnets keep their own line. The local anvil reference is in the docs, not a network you can use.
   const list = $('#networks');
-  for (const n of PROOF.networks) {
-    if (n.chainId === 31337) continue; // the local anvil reference is in the docs, not a network you can use
+  const item = (title, detail) => {
     const li = document.createElement('li');
     const name = document.createElement('b');
-    name.textContent = n.name;
+    name.textContent = title;
     const st = document.createElement('span');
-    st.textContent = n.deployed ? `deployed · factory ${n.factoryV2 || n.factory}` : 'not deployed yet';
+    st.textContent = detail;
     li.append(name, st);
     list.append(li);
+  };
+  const isMain = (n) => /mainnet, not audited/.test(n.name);
+  const mains = PROOF.networks.filter((n) => isMain(n) && n.deployed);
+  const same = mains.length > 0 && mains.every((n) => n.factoryV2 === mains[0].factoryV2 && n.factory === mains[0].factory);
+  if (mains.length) item(mains.map((n) => n.name.replace(/ \(mainnet, not audited\)/, '')).join(' · '), `${mains.length} mainnets · not audited${same ? ' · same addresses' : ''}`);
+  for (const n of PROOF.networks) {
+    if (n.chainId === 31337 || (isMain(n) && n.deployed)) continue;
+    item(n.name, n.deployed ? `testnet · factory ${n.factoryV2 || n.factory}` : 'not deployed yet');
+  }
+  if (same) {
+    const c = mains[0];
+    const box = $('#contracts');
+    for (const [label, addr] of [['Vault factory (V2)', c.factoryV2], ['ML-DSA-65 verifier', c.mlDsaVerifier], ['Vault factory (stage 1)', c.factory], ['WOTS+ verifier', c.verifier]]) {
+      if (!addr) continue;
+      const li = document.createElement('li');
+      const k = document.createElement('span');
+      k.className = 'ck';
+      k.textContent = label;
+      const v = document.createElement('code');
+      v.textContent = addr;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'copy';
+      b.textContent = 'Copy';
+      b.setAttribute('aria-label', `Copy the ${label} address`);
+      b.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(addr); b.textContent = 'Copied'; } catch { b.textContent = 'Select it'; }
+        setTimeout(() => { b.textContent = 'Copy'; }, 1400);
+      });
+      li.append(k, v, b);
+      box.append(li);
+    }
   }
 }
 
