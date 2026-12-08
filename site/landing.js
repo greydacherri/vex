@@ -1,4 +1,5 @@
-// Vex landing page. Plain ES modules and no network requests. The motion comes from site/motion.js (adapted
+// Vex landing page. Plain ES modules; the only network request is data/ca.json on this same site (the contract
+// address, set from the admin panel). The motion comes from site/motion.js (adapted
 // from Quantaquill, MIT); the numbers come from the app's generated proof.js and the ML-DSA module, never typed
 // by hand here; the signatures shown are real ones, made in this page with a throwaway key.
 import { PROOF } from '../chain/app/proof.js';
@@ -91,6 +92,46 @@ function fillFacts() {
       box.append(li);
     }
   }
+}
+
+// ------------------------------------------------------------------ contract address (set from the admin panel)
+
+const CA_NETWORKS = { 4663: ["Robinhood Chain", "https://robinhoodchain.blockscout.com"], 1: ["Ethereum", "https://etherscan.io"], 8453: ["Base", "https://basescan.org"], 42161: ["Arbitrum", "https://arbiscan.io"], 10: ["Optimism", "https://optimistic.etherscan.io"], 56: ["BNB Chain", "https://bscscan.com"], 137: ["Polygon", "https://polygonscan.com"] };
+async function caSlot() {
+  const slot = $(".ca-slot");
+  if (!slot) return;
+  let ca;
+  try {
+    const r = await fetch("data/ca.json", { cache: "no-store" });
+    if (!r.ok) return;
+    ca = await r.json();
+  } catch { return; }
+  if (!ca || !/^0x[0-9a-fA-F]{40}$/.test(ca.address || "") || !CA_NETWORKS[ca.chainId]) return;
+  const [netName, explorer] = CA_NETWORKS[ca.chainId];
+  const addr = ca.address;
+  slot.classList.add("is-live");
+  slot.setAttribute("aria-label", "Contract address on " + netName);
+  const v = slot.querySelector(".ca-slot-v");
+  const code = document.createElement("a");
+  code.className = "ca-slot-addr";
+  code.href = explorer + "/address/" + addr;
+  code.target = "_blank";
+  code.rel = "noopener";
+  code.textContent = addr;
+  code.title = "Open on " + netName;
+  const net = document.createElement("span");
+  net.className = "ca-slot-net";
+  net.textContent = netName;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "ca-slot-copy";
+  b.textContent = "Copy";
+  b.setAttribute("aria-label", "Copy the contract address");
+  b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(addr); b.textContent = "Copied ✓"; } catch { b.textContent = "Select it"; }
+    setTimeout(() => { b.textContent = "Copy"; }, 1400);
+  });
+  v.replaceWith(net, code, b);
 }
 
 // ------------------------------------------------------------------ live demo: what the chain sees
@@ -192,3 +233,4 @@ M.onVisible($('#attack .duel'), runAttack);
 // the ML-DSA lane keeps changing while idle, so it never looks static
 setInterval(() => { if (!attacking && !document.hidden) laneNew(); }, 1800);
 trackNav();
+caSlot();

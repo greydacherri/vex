@@ -138,3 +138,15 @@
 .ca-slot-v{background:linear-gradient(100deg,var(--ink) 0%,var(--ink) 40%,#f5b700 50%,var(--ink) 60%,var(--ink) 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ca-shine 2.6s linear infinite}
 @keyframes ca-shine{0%{background-position:100% 0}100%{background-position:-50% 0}}
 @media (prefers-reduced-motion:reduce){.ca-slot-dot,.ca-slot-v{animation:none}.ca-slot-v{color:var(--ink);background:none}}
+
+/* CA slot once an address is set: green dot, full address, network, copy */
+.ca-slot.is-live .ca-slot-dot{background:#2f6b3a;box-shadow:0 0 0 0 rgba(47,107,58,.5);animation:ca-pulse-ok 2.2s ease-out infinite}
+@keyframes ca-pulse-ok{0%{box-shadow:0 0 0 0 rgba(47,107,58,.5)}70%{box-shadow:0 0 0 9px rgba(47,107,58,0)}100%{box-shadow:0 0 0 0 rgba(47,107,58,0)}}
+.ca-slot-net{font:12px SplineMono,monospace;letter-spacing:.08em;color:var(--mute);font-weight:400;text-transform:uppercase}
+.ca-slot-addr{font:14px SplineMono,monospace;color:var(--ink);text-decoration:none;word-break:break-all;border-bottom:1px solid transparent}
+.ca-slot-addr:hover,.ca-slot-addr:focus-visible{border-bottom-color:var(--red)}
+.ca-slot-copy{font:600 13px Schibsted,sans-serif;padding:5px 12px;border:1.5px solid var(--line);background:var(--ink);color:#f2eee5;cursor:pointer;transition:transform .15s,background .15s}
+.ca-slot-copy:hover{background:var(--red);border-color:var(--red)}
+.ca-slot-copy:active{transform:scale(.96)}
+@media (max-width:600px){.ca-slot.is-live{flex-wrap:wrap}.ca-slot-addr{font-size:12px;flex-basis:100%;order:3}}
+@media (prefers-reduced-motion:reduce){.ca-slot.is-live .ca-slot-dot{animation:none}}

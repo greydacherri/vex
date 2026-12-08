@@ -1,0 +1,21 @@
+[Unit]
+Description=Vex CA admin panel
+After=network.target
+
+[Service]
+User=vexadmin
+Group=vexadmin
+ExecStart=/usr/bin/node /opt/vex-ca-admin/server.mjs
+Environment=CA_ADMIN_PORT=7460
+Environment=CA_ADMIN_CONFIG=/etc/vex-ca-admin.json
+Environment=CA_DATA_DIR=/var/www/vexvault.xyz/data
+Environment=CA_ORIGIN=https://vexvault.xyz
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/www/vexvault.xyz/data
+
+[Install]
+WantedBy=multi-user.target

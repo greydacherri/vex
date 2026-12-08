@@ -16,3 +16,6 @@ chain/.env
 
 # design notes kept local (not published)
 docs/superpowers/
+
+# CA set from the admin panel (lives on the server)
+/data/

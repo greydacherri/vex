@@ -1,0 +1,45 @@
+@font-face{font-family:Newsreader;src:url(/site/fonts/newsreader-500.woff2) format('woff2');font-weight:500}
+@font-face{font-family:Newsreader;src:url(/site/fonts/newsreader-500i.woff2) format('woff2');font-weight:500;font-style:italic}
+@font-face{font-family:Schibsted;src:url(/site/fonts/schibsted-400.woff2) format('woff2');font-weight:400}
+@font-face{font-family:Schibsted;src:url(/site/fonts/schibsted-600.woff2) format('woff2');font-weight:600}
+@font-face{font-family:SplineMono;src:url(/site/fonts/spline-400.woff2) format('woff2')}
+:root{--paper:#f2eee5;--ink:#151412;--mute:#6f695f;--red:#e2432a;--ok:#2f6b3a;--field:#fbf9f4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 Schibsted,system-ui,sans-serif}
+.in{max-width:720px;margin:0 auto;padding:0 24px}
+.top{background:var(--ink);color:var(--paper)}
+.top .in{display:flex;align-items:center;justify-content:space-between;min-height:72px}
+.brand{display:flex;align-items:center;gap:12px;font:italic 500 28px/1 Newsreader,serif}
+.brand img{height:24px;width:auto}
+.brand em{font:400 12px/1 SplineMono,monospace;color:var(--red);letter-spacing:.12em;text-transform:uppercase;font-style:normal}
+main.in{padding-top:48px;padding-bottom:80px}
+.k{font:13px SplineMono,monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--red);margin:0}
+h1{font:500 56px/1 Newsreader,serif;margin:10px 0 18px;letter-spacing:-.01em}
+.lede{color:#4a463f;margin:0 0 28px;max-width:56ch}
+label{display:block;font-weight:600;font-size:14px;margin:18px 0 6px}
+input,select{width:100%;font:16px Schibsted,sans-serif;padding:12px 14px;border:1.5px solid var(--ink);background:var(--field);color:var(--ink);border-radius:0}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.mono{font-family:SplineMono,monospace;font-size:15px}
+.short{max-width:140px;letter-spacing:.2em}
+button{font:600 15px Schibsted,sans-serif;padding:12px 22px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);cursor:pointer;transition:transform .15s,background .15s,opacity .15s}
+button:hover:not(:disabled){background:var(--red);border-color:var(--red)}
+button:active:not(:disabled){transform:scale(.97)}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.ghost{background:transparent;color:inherit}
+.top button.ghost{color:var(--paper);border-color:rgba(242,238,229,.5);padding:8px 16px}
+.top button.ghost:hover{background:var(--paper);color:var(--ink)}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+#loginForm button{margin-top:18px}
+.msg{min-height:1.5em;margin:14px 0 0;font-size:14px}
+.msg.bad{color:var(--red)}.msg.good{color:var(--ok)}
+.now{border:1.5px solid var(--ink);padding:16px 18px;background:rgba(246,243,236,.9);margin-bottom:8px}
+.nk{display:block;font:12px SplineMono,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
+.nv{font:15px SplineMono,monospace;word-break:break-all;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dot{width:9px;height:9px;border-radius:50%;background:#f5b700;flex:none}.dot.ok{background:var(--ok)}
+.check{margin-top:22px;border-left:3px solid var(--red);padding:4px 0 4px 16px}
+.groups{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:20px}
+.groups span:nth-child(odd){color:var(--ink)}.groups span:nth-child(even){color:var(--red)}
+.foot{margin-top:40px;font-size:14px;color:var(--mute)}
+.foot a{color:var(--ink)}
+code{font-family:SplineMono,monospace;font-size:13px}
+@media (max-width:600px){h1{font-size:42px}}

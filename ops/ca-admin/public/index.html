@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Vex · CA admin</title>
+<link rel="icon" href="/site/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<header class="top"><div class="in"><span class="brand"><img src="/site/mark.svg" alt="" width="50" height="24">Vex <em>admin</em></span><button id="logout" class="ghost" type="button" hidden>Log out</button></div></header>
+<main class="in">
+  <section id="login" hidden>
+    <p class="k">Owner only</p>
+    <h1>Log in</h1>
+    <form id="loginForm">
+      <label for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" required>
+      <button type="submit">Log in</button>
+      <p class="msg" id="loginMsg" role="status"></p>
+    </form>
+  </section>
+
+  <section id="panel" hidden>
+    <p class="k">Contract address</p>
+    <h1>Post the CA</h1>
+    <p class="lede">What you save here replaces <b>CA · coming soon</b> on the home page within seconds. Check every character: people will copy it.</p>
+
+    <div class="now">
+      <span class="nk">Live on the site now</span>
+      <div id="nowVal" class="nv"></div>
+    </div>
+
+    <form id="caForm">
+      <label for="addr">Contract address</label>
+      <input id="addr" class="mono" autocomplete="off" spellcheck="false" placeholder="0x…" required>
+      <label for="net">Network</label>
+      <select id="net"></select>
+
+      <div class="check" id="check" hidden>
+        <span class="nk">Read it back in groups of four</span>
+        <div id="groups" class="groups mono"></div>
+        <label for="confirm">Type the last 4 characters to confirm</label>
+        <input id="confirm" class="mono short" autocomplete="off" spellcheck="false" maxlength="4">
+      </div>
+
+      <div class="btns">
+        <button id="save" type="submit" disabled>Publish CA</button>
+        <button id="clear" class="ghost" type="button">Back to "coming soon"</button>
+      </div>
+      <p class="msg" id="caMsg" role="status"></p>
+    </form>
+
+    <p class="foot">Every change is written to <code>data/ca-history.log</code> on the server. <a href="/" target="_blank" rel="noopener">Open the home page ↗</a></p>
+  </section>
+</main>
+<script src="/admin/admin.js"></script>
+</body>
+</html>
