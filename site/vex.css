@@ -75,3 +75,11 @@
 .foot-line a:hover,.foot-line a:focus-visible{color:var(--red)}
 @media (max-width:640px){.foot-line{text-align:left}}
 .foot.foot-bar .brand{color:var(--ink)}
+
+/* nav: X and GitHub next to the app button */
+.nav-r{display:flex;align-items:center;gap:10px;margin-left:auto}
+.soc{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:1.5px solid var(--line);color:var(--ink);transition:background .15s,color .15s,transform .1s}
+.soc svg{width:16px;height:16px;fill:currentColor}
+.soc:hover,.soc:focus-visible{background:var(--ink);color:var(--paper)}
+.soc:active{transform:scale(.94)}
+@media (max-width:600px){.nav .soc{display:inline-flex}}
