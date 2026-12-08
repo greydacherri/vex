@@ -40,7 +40,6 @@
       <h1><span class="ln"><span>Sign with</span></span><span class="ln"><span>lattices,</span></span><span class="ln"><em>not curves.</em></span></h1>
       <p class="lede">Vex is a vault contract on seven EVM networks that you control with post-quantum signatures. Its keys are made and used in your browser and saved on your device as encrypted kit files. There is no server, no analytics and no token.</p>
       <div class="cta"><a class="btn" href="chain/app/">Open the app</a><a class="ul" href="#see">How it works</a></div>
-      <div class="ca" role="note"><span class="ca-k">Security review done</span><span class="ca-note">No critical issue found in the contracts. <a class="ul" href="chain/AUDIT.md">Read the report</a></span></div>
     </div>
     <div class="orb">
       <canvas id="lattice" tabindex="0" role="img" aria-label="A rotating 3D lattice with a hidden key point. Drag to turn it."></canvas>
@@ -140,7 +139,6 @@
         <tr><td>Per-day spending limits</td><td>No</td><td>Not by default</td><td class="us">Daily key and agents, per token</td></tr>
         <tr><td>Freeze outgoing transfers</td><td>No</td><td>Not by default</td><td class="us">Sentinel freezes, main key unfreezes</td></tr>
         <tr><td>Gas per transfer</td><td>Low</td><td>Moderate</td><td class="us" id="cmp-gas">High</td></tr>
-        <tr><td>Security review</td><td>Varies by wallet</td><td>Major ones, independent audits</td><td class="us">Internal review, findings fixed</td></tr>
       </tbody>
     </table>
   </section>
@@ -160,7 +158,7 @@
 </main>
 
 <footer class="foot wrap">
-  <div class="fcol"><span class="brand small">Vex</span><p>Vex has no token and no presale. Anything sold under this name is a scam.</p><div class="mono net">This page loads only its own files. No analytics, no cookies.</div></div>
+  <div class="fcol"><span class="brand small">Vex</span><p>Vex has no token and no presale. Anything sold under this name is a scam.</p><p class="foot-warn">Smart contracts not yet audited.</p><div class="mono net">This page loads only its own files. No analytics, no cookies.</div></div>
   <div class="fcol"><h5>Use it</h5><a href="chain/app/">Open the app</a><a href="chain/app/#create">Create a vault</a><a href="chain/app/#scan">Scan an address</a></div>
   <div class="fcol"><h5>Read it</h5><a href="chain/app/#docs">Docs</a><a href="README.md">README</a><a href="chain/README.md">Contracts and tests</a></div>
   <div class="fcol"><h5>Inside</h5><span class="mono">ML-DSA-65 · FIPS 204</span><span class="mono">WOTS+ · Merkle, 1,024 leaves</span><span class="mono">Keccak-256</span></div>
