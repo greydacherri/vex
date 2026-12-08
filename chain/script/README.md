@@ -50,6 +50,9 @@ with real ETH on Robinhood Chain and `RPC_4663` from `.env.example`:
    tests treat the network as deployed.
 2. `forge script script/Deploy.s.sol --rpc-url $RPC_4663 --broadcast --slow`
 3. `node chain/scripts/check-deployment.mjs $RPC_4663` (from the repo root). Do not go on if it fails.
+4. `node chain/scripts/live-proof.mjs $RPC_4663` (needs a local anvil with the reference deployment, see
+   `chain/README.md`): a fresh ML-DSA-65 signature must verify on the deployed verifier and a simulated create
+   must land at the predicted address. It sends nothing to mainnet.
 
 Then fill the addresses into the app (the network entry, its RPC and the CSP are already in place):
 

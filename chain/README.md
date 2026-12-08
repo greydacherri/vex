@@ -14,7 +14,7 @@ Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532), and R
 - `script/`: `Deploy.s.sol` and the owner's deploy steps in `script/README.md`.
 - `deployments/<chainId>.json`: addresses and code hashes written by the deploy script.
 - `gas/`: committed gas output (`actions/*.txt`, `vault.txt`, `verifier.txt`); `vault.txt` and `verifier.txt` are regenerated with `sh scripts/gas-reports.sh` (stdout only, no colour, checked for leaked paths).
-- `scripts/`: `make-vectors.mjs` (test vectors), `make-mldsa-vectors.mjs` (ML-DSA-65 vectors: NIST ACVP subset and empty-context digest vectors) and `render-proof.mjs` (see Proof below; it also renders `app/lib/create2-params.js`, the pinned `Vex` creation code, from `test/vectors/create2.json`).
+- `scripts/`: `make-vectors.mjs` (test vectors), `make-mldsa-vectors.mjs` (ML-DSA-65 vectors: NIST ACVP subset and empty-context digest vectors) `live-proof.mjs` (live no-funds check of a deployed verifier and V2 factory, see Run the tests) and `render-proof.mjs` (see Proof below; it also renders `app/lib/create2-params.js`, the pinned `Vex` creation code, from `test/vectors/create2.json`).
 
 ## Run the tests
 
@@ -41,6 +41,14 @@ node chain/app/e2e/flow-v2.mjs   # stage 2 (V2)
 node chain/app/e2e/flow-v3.mjs   # stage 3 (roles)
 node chain/scripts/check-deployment.mjs http://127.0.0.1:8545   # on-chain code equals the built artifacts
 ```
+
+Live check of a deployed chain without funds (needs the local anvil above for the key data; sends nothing to the target):
+
+```
+node chain/scripts/live-proof.mjs https://rpc.testnet.chain.robinhood.com
+```
+
+It makes a fresh ML-DSA-65 key, signs a random digest and calls the deployed verifier through `eth_call` with the key data as a state override: the signature must verify, one flipped byte or another digest must not, and a simulated `VexFactoryV2.create()` must return the address `predict()` and the app compute.
 
 Pass the key through the environment only; never write it to a file.
 
