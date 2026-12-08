@@ -1,0 +1,77 @@
+/* Vex additions on top of qq.css (the Quantaquill design): only what the Vex page needs that Quantaquill's
+   home page does not have. Same tokens, same type. */
+
+.skip{position:absolute;left:12px;top:-60px;z-index:50;background:var(--ink);color:var(--paper);padding:10px 14px;font-weight:600}
+.skip:focus{top:12px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:focus-visible{outline:2px solid var(--red);outline-offset:3px}
+
+/* nav: a testnet tag and the app button where Quantaquill has its key button */
+.nav .who{cursor:default}
+.nav-app{white-space:nowrap}
+.links a.on{border-bottom-color:var(--red)}
+.links{scrollbar-width:none}.links::-webkit-scrollbar{display:none}
+
+/* hero: the Vex headline runs to three lines */
+.hero h1 .ln:nth-child(3)>*{animation-delay:.36s}
+.ca-note{font-size:14px;color:var(--soft)}
+#lattice:focus-visible{outline-offset:-2px}
+
+/* demo: the fine print under the live line */
+.pipe .fine{max-width:460px}
+
+/* attack: the scanner link under the button */
+.hn .scan-l{margin-top:18px}
+
+/* keys: heading above the rows, the tags inside row titles, the roles divider */
+.products .phead-h{max-width:980px;margin-bottom:26px}
+.prod h3 .tag{font:12px SplineMono,monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--red);vertical-align:middle;margin-left:10px}
+.roles-note{font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--soft);background:rgba(232,226,213,.7);padding:16px 18px 16px 114px;border-bottom:1.5px solid var(--line)}
+
+/* the three Vex-only key illustrations, in the same style as Quantaquill's */
+.a-daily .fill{transform-origin:22px 60px;animation:daily 4.8s cubic-bezier(.4,0,.2,1) infinite}
+@keyframes daily{0%{transform:scaleX(0)}55%,85%{transform:scaleX(1)}100%{transform:scaleX(0)}}
+.art text.inv{fill:#f2eee5}
+.a-agent .dot{animation:agent 2.4s ease-in-out infinite}
+.a-agent .d1{animation-delay:.8s}.a-agent .d3{animation-delay:1.6s}
+@keyframes agent{0%,60%,100%{fill:#f2eee5}75%{fill:#e2432a}}
+.a-freeze .halo{transform-origin:100px 60px;animation:halo 1.8s ease-out infinite}
+@keyframes halo{from{transform:scale(.8);opacity:.9}to{transform:scale(1.35);opacity:0}}
+
+/* facts from the build proof, and the networks under them */
+.facts{padding-bottom:40px}
+.networks{display:flex;flex-wrap:wrap;align-items:center;gap:12px 26px;padding-bottom:70px;font-size:14px}
+.networks-k{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--red)}
+.networks-l{display:flex;flex-wrap:wrap;gap:8px 22px;list-style:none;flex:1}
+.networks-l b{font-weight:600;margin-right:8px}
+.networks-l span{font:12px SplineMono,monospace;color:var(--mute)}
+.contracts{flex-basis:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:8px 32px;list-style:none;margin:0;padding:14px 0 0;border-top:1px solid var(--line)}
+.contracts:empty{display:none}
+.contracts li{display:flex;align-items:center;gap:12px;min-width:0}
+.contracts .ck{flex:0 0 190px;font:12px SplineMono,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.contracts code{flex:1;min-width:0;font:13px SplineMono,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.contracts .copy{flex:none;min-height:32px;padding:0 12px;font:12px SplineMono,monospace;color:var(--ink);background:transparent;border:1px solid var(--ink);cursor:pointer;transition:background .15s,color .15s,transform .1s}
+.contracts .copy:hover,.contracts .copy:focus-visible{background:var(--ink);color:var(--paper)}
+.contracts .copy:active{transform:scale(.96)}
+@media (max-width:560px){.contracts{grid-template-columns:1fr}.contracts li{flex-wrap:wrap;gap:4px 10px}.contracts .ck{flex-basis:100%}}
+
+.uses .fine{margin-top:22px!important}
+.foot-warn{color:var(--red);font:12px SplineMono,monospace;letter-spacing:.08em;text-transform:uppercase}
+.foot .mono a{text-decoration:underline}
+
+@media (max-width:980px){
+  .hero h1{font-size:60px}
+  .roles-note{padding-left:16px}
+  .prod h3 .tag{display:block;margin:8px 0 0}
+}
+@media (max-width:720px){
+  .nav-app{display:none}
+}
+
+/* footer: one line, brand left and the note right */
+.foot.foot-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 32px;padding-top:28px;padding-bottom:32px}
+.foot-line{margin:0!important;font-size:14px;color:var(--soft);text-align:right}
+.foot-line a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.foot-line a:hover,.foot-line a:focus-visible{color:var(--red)}
+@media (max-width:640px){.foot-line{text-align:left}}
+.foot.foot-bar .brand{color:var(--ink)}
