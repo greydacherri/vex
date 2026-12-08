@@ -62,7 +62,7 @@ function fillFacts() {
   const isMain = (n) => /mainnet, not audited/.test(n.name);
   const mains = PROOF.networks.filter((n) => isMain(n) && n.deployed);
   const same = mains.length > 0 && mains.every((n) => n.factoryV2 === mains[0].factoryV2 && n.factory === mains[0].factory);
-  if (mains.length) item(mains.map((n) => n.name.replace(/ \(mainnet, not audited\)/, '')).join(' · '), `${mains.length} mainnets · not audited${same ? ' · same addresses' : ''}`);
+  if (mains.length) item(mains.map((n) => n.name.replace(/ \(mainnet, not audited\)/, '')).join(' · '), same ? 'same addresses on every network' : `${mains.length} networks`);
   for (const n of PROOF.networks) {
     if (n.chainId === 31337 || (isMain(n) && n.deployed)) continue;
     item(n.name, n.deployed ? `testnet · factory ${n.factoryV2 || n.factory}` : 'not deployed yet');
