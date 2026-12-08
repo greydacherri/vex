@@ -19,3 +19,6 @@ docs/superpowers/
 
 # CA set from the admin panel (lives on the server)
 /data/
+
+# logo files for token metadata and listings
+!/assets/*.png
