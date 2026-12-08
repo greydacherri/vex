@@ -4,7 +4,16 @@ export const PROOF = {
     {
       "chainId": 4663,
       "name": "Robinhood Chain (mainnet, not audited)",
-      "deployed": false
+      "deployed": true,
+      "factory": "0xD481D5cFA40F1A37810E4353E5dA34303Dfffba0",
+      "factoryCodeHash": "0x212bbcc847bce7a82878f1ab15e738762d5922420a41b509831f163fcaf2d90a",
+      "verifier": "0x6493156bdE8CDEF7aBA7b282528E443f8ad7c036",
+      "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
+      "factoryV2": "0x53c97346346afBFD70df05826843d2fdB3e60dDc",
+      "factoryV2CodeHash": "0x40b68eae0bf90c228228141706b28df326c49e06608d49598f190a5059678e2e",
+      "mlDsaVerifier": "0x1Cebe732cDD9349A269ed90F22E0e03Fc6D79AdF",
+      "mlDsaVerifierCodeHash": "0x980fa8833a1b4c59b017f1a4be47601d8a0bf26a09fa398356f0ec9374f9ff03",
+      "commit": "79de203"
     },
     {
       "chainId": 1,
@@ -14,27 +23,72 @@ export const PROOF = {
     {
       "chainId": 8453,
       "name": "Base (mainnet, not audited)",
-      "deployed": false
+      "deployed": true,
+      "factory": "0xD481D5cFA40F1A37810E4353E5dA34303Dfffba0",
+      "factoryCodeHash": "0x212bbcc847bce7a82878f1ab15e738762d5922420a41b509831f163fcaf2d90a",
+      "verifier": "0x6493156bdE8CDEF7aBA7b282528E443f8ad7c036",
+      "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
+      "factoryV2": "0x53c97346346afBFD70df05826843d2fdB3e60dDc",
+      "factoryV2CodeHash": "0x40b68eae0bf90c228228141706b28df326c49e06608d49598f190a5059678e2e",
+      "mlDsaVerifier": "0x1Cebe732cDD9349A269ed90F22E0e03Fc6D79AdF",
+      "mlDsaVerifierCodeHash": "0x980fa8833a1b4c59b017f1a4be47601d8a0bf26a09fa398356f0ec9374f9ff03",
+      "commit": "79de203"
     },
     {
       "chainId": 42161,
       "name": "Arbitrum One (mainnet, not audited)",
-      "deployed": false
+      "deployed": true,
+      "factory": "0xD481D5cFA40F1A37810E4353E5dA34303Dfffba0",
+      "factoryCodeHash": "0x212bbcc847bce7a82878f1ab15e738762d5922420a41b509831f163fcaf2d90a",
+      "verifier": "0x6493156bdE8CDEF7aBA7b282528E443f8ad7c036",
+      "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
+      "factoryV2": "0x53c97346346afBFD70df05826843d2fdB3e60dDc",
+      "factoryV2CodeHash": "0x40b68eae0bf90c228228141706b28df326c49e06608d49598f190a5059678e2e",
+      "mlDsaVerifier": "0x1Cebe732cDD9349A269ed90F22E0e03Fc6D79AdF",
+      "mlDsaVerifierCodeHash": "0x980fa8833a1b4c59b017f1a4be47601d8a0bf26a09fa398356f0ec9374f9ff03",
+      "commit": "79de203"
     },
     {
       "chainId": 10,
       "name": "Optimism (mainnet, not audited)",
-      "deployed": false
+      "deployed": true,
+      "factory": "0xD481D5cFA40F1A37810E4353E5dA34303Dfffba0",
+      "factoryCodeHash": "0x212bbcc847bce7a82878f1ab15e738762d5922420a41b509831f163fcaf2d90a",
+      "verifier": "0x6493156bdE8CDEF7aBA7b282528E443f8ad7c036",
+      "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
+      "factoryV2": "0x53c97346346afBFD70df05826843d2fdB3e60dDc",
+      "factoryV2CodeHash": "0x40b68eae0bf90c228228141706b28df326c49e06608d49598f190a5059678e2e",
+      "mlDsaVerifier": "0x1Cebe732cDD9349A269ed90F22E0e03Fc6D79AdF",
+      "mlDsaVerifierCodeHash": "0x980fa8833a1b4c59b017f1a4be47601d8a0bf26a09fa398356f0ec9374f9ff03",
+      "commit": "79de203"
     },
     {
       "chainId": 56,
       "name": "BNB Chain (mainnet, not audited)",
-      "deployed": false
+      "deployed": true,
+      "factory": "0xD481D5cFA40F1A37810E4353E5dA34303Dfffba0",
+      "factoryCodeHash": "0x212bbcc847bce7a82878f1ab15e738762d5922420a41b509831f163fcaf2d90a",
+      "verifier": "0x6493156bdE8CDEF7aBA7b282528E443f8ad7c036",
+      "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
+      "factoryV2": "0x53c97346346afBFD70df05826843d2fdB3e60dDc",
+      "factoryV2CodeHash": "0x40b68eae0bf90c228228141706b28df326c49e06608d49598f190a5059678e2e",
+      "mlDsaVerifier": "0x1Cebe732cDD9349A269ed90F22E0e03Fc6D79AdF",
+      "mlDsaVerifierCodeHash": "0x980fa8833a1b4c59b017f1a4be47601d8a0bf26a09fa398356f0ec9374f9ff03",
+      "commit": "79de203"
     },
     {
       "chainId": 137,
       "name": "Polygon (mainnet, not audited)",
-      "deployed": false
+      "deployed": true,
+      "factory": "0xD481D5cFA40F1A37810E4353E5dA34303Dfffba0",
+      "factoryCodeHash": "0x212bbcc847bce7a82878f1ab15e738762d5922420a41b509831f163fcaf2d90a",
+      "verifier": "0x6493156bdE8CDEF7aBA7b282528E443f8ad7c036",
+      "verifierCodeHash": "0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809",
+      "factoryV2": "0x53c97346346afBFD70df05826843d2fdB3e60dDc",
+      "factoryV2CodeHash": "0x40b68eae0bf90c228228141706b28df326c49e06608d49598f190a5059678e2e",
+      "mlDsaVerifier": "0x1Cebe732cDD9349A269ed90F22E0e03Fc6D79AdF",
+      "mlDsaVerifierCodeHash": "0x980fa8833a1b4c59b017f1a4be47601d8a0bf26a09fa398356f0ec9374f9ff03",
+      "commit": "79de203"
     },
     {
       "chainId": 46630,

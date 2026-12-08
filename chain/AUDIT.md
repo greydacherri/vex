@@ -158,9 +158,14 @@ These are by design; they are stated in the contract headers and in the app.
 
 ## Deployments
 
-- **Nothing on mainnet.**
+- **Mainnets, deployed unaudited on the owner's decision (2026-12-08).** Robinhood Chain (4663), Base (8453),
+  Arbitrum One (42161), Optimism (10), BNB Chain (56) and Polygon (137), built from `79de203` (contract sources
+  unchanged since `a9c8613`), one deployer at nonce 0 on each, so every network has the same four addresses
+  (`deployments/<id>.json`). `scripts/check-deployment.mjs` and `scripts/live-proof.mjs` pass against each.
+  Ethereum (1) is listed in the app but not deployed. An audit would cover these deployed bytecodes as they are;
+  fixes would need a new deployment.
 - **Robinhood Chain Testnet (46630).** Built from `a9c8613` (`deployments/46630.json`). `scripts/check-deployment.mjs`
   passes against it, and the three e2e flows pass on an anvil fork of it. The older deploy from `430b1e7` predates
-  these fixes and is superseded (`deployments/superseded/`). The mainnet deploy will be built from the audited commit.
+  these fixes and is superseded (`deployments/superseded/`).
 - **Local reference.** `deployments/31337.json` (anvil, deterministic addresses) is built from `9839ab6`.
   `scripts/check-deployment.mjs` passes against it.

@@ -42,7 +42,7 @@ keep the label until one is finished and its findings are fixed.
 | Arbitrum One | 42161 | `RPC_42161` | ETH | about 0.00072 ETH |
 | Optimism | 10 | `RPC_10` | ETH | well under 0.0001 ETH, plus the L1 data fee |
 | BNB Chain | 56 | `RPC_56` | BNB | about 0.0009 BNB |
-| Polygon | 137 | `RPC_137` | POL | about 10.2 POL |
+| Polygon | 137 | `RPC_137` | POL | about 10.2 POL (use `polygon.drpc.org`: publicnode refuses receipts) |
 
 Each deploy is four transactions and about 17.7M to 18M gas in all. All seven dry runs passed on 2026-12-08 (EVM
 version prague; the largest transaction, the ML-DSA verifier with its key factory, is about 7.3M gas). V2 vault
