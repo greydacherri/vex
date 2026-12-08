@@ -168,3 +168,21 @@ test('validateKit: scheme field defaults to wots-merkle-h10, unknown schemes are
   assert.equal(f.scheme, 'wots-merkle-h10');
   assert.doesNotThrow(() => validateKit(f, 31337));
 });
+
+// Audit finding: with leaves 0..1021 used and leaf 1022 signed but not landed, a rotate with leaf 1023 at the same
+// nonce dies when 1022 lands first, and the key (and the vault) is locked for good. The last leaf must wait.
+test('the last leaf is refused while another signature of the kit has not landed', async () => {
+  const k = markRevealed(kit({ nextLeaf: 1022 }), 1022, D1);
+  await assert.rejects(async () => {
+    const l = await nextLeaf(k, usedSet(new Set()), { highestOnchainUsed: 1021, kind: 2 });
+    checkSignable(k, l, D2, 2, 1021);
+  }, (e) => e instanceof LeafExhaustedError && /has not landed yet/.test(e.message));
+  // once 1022 has landed (highest used = 1022) the rotate may use 1023
+  assert.doesNotThrow(() => checkSignable(k, LAST_LEAF, D2, 2, 1022));
+  // a re-send of the same digest with the last leaf is still allowed
+  const k2 = markRevealed(k, LAST_LEAF, D2);
+  assert.doesNotThrow(() => checkSignable(k2, LAST_LEAF, D2, 2, 1022));
+  // a revealed leaf below the highest used one is dead, not pending: no block
+  const k3 = markRevealed(kit({ nextLeaf: 500 }), 500, D1);
+  assert.doesNotThrow(() => checkSignable(k3, LAST_LEAF, D2, 2, 1022));
+});

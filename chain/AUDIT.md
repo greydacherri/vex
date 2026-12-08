@@ -44,7 +44,7 @@ at the commit noted in `foundry.toml`.
 cd chain
 forge build
 forge test                      # 228 tests: unit, fuzz, invariant, gas, test vectors
-node --test app/test/           # 160 client tests (from the repo root: node --test chain/app/test/)
+node --test app/test/           # 164 client tests (from the repo root: node --test chain/app/test/)
 # end to end against a local chain:
 anvil --hardfork prague --gas-limit 60000000 &
 DEPLOYER_KEY=<anvil account 0 key> forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
@@ -155,6 +155,32 @@ These are by design; they are stated in the contract headers and in the app.
   - Revoke followed by re-add.
 - **Client.** `app/lib/signer.js`: leaf selection (`nextLeaf`, `findRetryLeaf`, `checkSignable`), and that a leaf is
   marked used in the saved kit before its signature leaves the page.
+
+## Internal review (2026-12-08, not an independent audit)
+
+An AI-assisted review in four parts (VexV2 and its factory; stage 1, WOTS+ and the leaf logic; the vendored ML-DSA
+code; the browser client), with proof-of-concept tests for each finding. It does not replace an independent audit.
+
+- **Contracts: no critical, high or medium finding.** The vendored ML-DSA sources are the upstream blobs at
+  `088fee22` (one documented import path differs). Differential tests against noble 0.7.1 (60 cases), z exactly at
+  the bound, duplicate and out-of-order hints and factory shadowing were all handled as FIPS 204 requires.
+- **High, client (fixed):** with leaves 0..1021 used and a leaf-1022 action still pending, the client signed a rotate
+  with leaf 1023 at the same nonce. If the pending action landed first, the rotate could never verify and the key,
+  and so the vault, was dead. `signer.js` `checkSignable` now refuses the last leaf while another signature of the
+  kit has not landed (test in `app/test/signer.test.mjs`).
+- **Medium, client (fixed):** the nonce a signature is made for comes from the configured public RPC, and the signed
+  calldata was simulated through that same RPC. A lying RPC could hand out a future nonce and keep the signature to
+  replay later. Signed calldata is now simulated only through the wallet's own node (`ui/core.js` `simulateSigned`),
+  which rejects a future-nonce signature, and the configured RPC never sees it.
+- **Medium, client (fixed):** token decimals came from the configured RPC alone, so it could inflate a signed amount.
+  ERC-20 withdrawals now re-read `decimals()` through the wallet's node and refuse on a mismatch, and the confirm
+  step shows base units. Daily-key and agent limits still read decimals from the configured RPC only.
+- **Low, accepted (the contracts cannot change):** a stolen sentinel can freeze again after every Unfreeze until the
+  main key replaces it (documented in the app); a stage-1 Migrate can be made to fail, burning a leaf, by donating
+  1 wei of a listed token that caps transfers; a signature that never landed stays valid at its nonce (stage 1 and
+  V2); TransferETH, TransferERC20 and Migrate do not refuse a zero address on-chain (the client does).
+- **Low, open (client):** the kit KDF is PBKDF2-SHA256 with 600k iterations, not memory-hard, and the only password
+  rule is 12 characters; the app sets no `frame-ancestors` (it must come from the host as an HTTP header).
 
 ## Deployments
 

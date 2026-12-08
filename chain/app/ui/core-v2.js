@@ -10,7 +10,7 @@ import { detectVaultVersion, v2KitFilename, recoveryStatus, chainNow, shortHash 
 import { readFrozen, readRoleSummary, NotV2VaultError } from '../lib/roles-v2.js';
 import {
   state, h, chain, rpcUrl, cs, errText, stepBox, waitClick, saveKitStep, passwordPair, ensureAccount, sendAndWait,
-  signingLock, explorerLink,
+  signingLock, explorerLink, simulateSigned,
 } from './core.js';
 
 export const ECDSA_NOTE = 'Guardians are ordinary wallets (ECDSA keys), not post-quantum. Any 2 of the 3 can propose a new main key; '
@@ -191,8 +191,8 @@ export async function runActionV2(parent, { kind, fields, rows, beforeSend }) {
       if (beforeSend) { b.status('info', 'Re-checking the vault…'); await beforeSend(); }
       const from = await ensureAccount();
       const tx = { to: sess.kit.vault, data: p.calldata };
-      b.status('info', 'Simulating…');
-      await simulate(c.rpc, { from, ...tx });
+      b.status('info', 'Simulating through your wallet…');
+      await simulateSigned({ from, ...tx });
       const { hash, receipt } = await sendAndWait(tx, b);
       b.status('ok', `Confirmed in block ${Number(receipt.blockNumber)}.`);
       b.body.append(h('p', {}, 'Transaction: ', explorerLink('tx', hash)));

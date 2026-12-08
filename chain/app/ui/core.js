@@ -2,11 +2,11 @@
 import { CHAINS } from '../config.js';
 import * as wallet from '../lib/wallet.js';
 import { sealKit } from '../lib/kit.js';
-import { prepareAction, actionFailure, simulate, waitReceipt, predictVault, hasCode, readVault, kitFilename, keyId } from '../lib/vault.js';
+import { prepareAction, actionFailure, simulate, waitReceipt, predictVault, hasCode, readVault, kitFilename, keyId, decodeRevert } from '../lib/vault.js';
 import { SigningLock } from '../lib/signlock.js';
 import { encodeCreate } from '../lib/abi.js';
 import { bytesToHex, leavesLeft } from '../lib/signer.js';
-import { toChecksumAddress, sameAddress } from '../lib/units.js';
+import { toChecksumAddress, sameAddress, parseDecimals } from '../lib/units.js';
 
 export const state = {
   chainId: null,
@@ -140,6 +140,39 @@ export async function ensureAccount() {
   return state.account;
 }
 
+/**
+ * Simulate signed calldata through the wallet's node, never the configured RPC. The nonce a signature was made
+ * for comes from the configured RPC; a lying RPC could hand out a future nonce and keep the signature to replay
+ * later. Here the signature is checked against an independent node before it goes anywhere, and the configured
+ * RPC never sees it. A stale or future-nonce signature reverts with InvalidSignature and is not sent.
+ */
+export async function simulateSigned(tx) {
+  try {
+    await wallet.walletCall(state.chainId, tx);
+  } catch (e) {
+    const d = e && e.data;
+    const why = decodeRevert(typeof d === 'string' ? d : d && (d.data ?? (d.originalError && d.originalError.data)));
+    if (why) throw new Error(`Transaction would revert (checked by your wallet's node): ${why}`);
+    throw e;
+  }
+}
+
+/**
+ * The token's decimals as the wallet's node reports them must equal `decimals` (read from the configured RPC):
+ * the amount that gets signed is computed from them, so a lying RPC could otherwise turn "1" into 1000 tokens.
+ */
+export async function confirmDecimals(token, decimals) {
+  let other;
+  try {
+    other = parseDecimals(await wallet.walletCall(state.chainId, { to: token, data: '0x313ce567' }));
+  } catch (e) {
+    throw new Error(`Could not check the token's decimals through your wallet (${errText(e)}). Not signing.`);
+  }
+  if (other !== decimals) {
+    throw new Error(`The network RPC says this token has ${decimals} decimals but your wallet's node says ${other}. Not signing.`);
+  }
+}
+
 /** Send through the wallet and wait for the receipt via the configured RPC. */
 export async function sendAndWait(tx, s) {
   const from = await ensureAccount();
@@ -236,8 +269,8 @@ export async function runAction(parent, { kind, fields, rows, extendKit, beforeS
       const from = await ensureAccount();
       const tx = { to: sess.kit.vault, data: p.calldata };
       if (beforeSend) { b.status('info', 'Re-checking…'); await beforeSend(); }
-      b.status('info', 'Simulating…');
-      await simulate(c.rpc, { from, ...tx });
+      b.status('info', 'Simulating through your wallet…');
+      await simulateSigned({ from, ...tx });
       const { hash, receipt } = await sendAndWait(tx, b);
       b.body.append(h('p', {}, 'Transaction: ', explorerLink('tx', hash)));
       b.box.classList.remove('hot');

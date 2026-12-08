@@ -12,7 +12,7 @@ import { parseAddress } from '../lib/units.js';
 import { ROLES_KEPT } from '../lib/roles-view.js';
 import {
   state, h, chain, rpcUrl, cs, errText, stepBox, progressBar, deriveInWorker, waitClick, saveKitStep, ensureAccount,
-  sendAndWait, signingLock, explorerLink,
+  sendAndWait, signingLock, explorerLink, simulateSigned,
 } from './core.js';
 import {
   RECOVERY_SAVE_WARNING, v2Ready, vaultVersion, readV2Info, pendingStatus, sealStep, saveMainKit, registerStep,
@@ -184,8 +184,8 @@ async function recoverFlow(root, kitBox, ui, bar) {
     try {
       if (!root.isConnected || state.chainId !== chainId) throw new Error('This screen is no longer active. Not sending.');
       const tx = { to: kit.vault, data: p.calldata };
-      b.status('info', 'Simulating…');
-      await simulate(url, { from: await ensureAccount(), ...tx });
+      b.status('info', 'Simulating through your wallet…');
+      await simulateSigned({ from: await ensureAccount(), ...tx });
       const { hash: txh, receipt } = await sendAndWait(tx, b);
       b.body.append(h('p', {}, 'Transaction: ', explorerLink('tx', txh)));
       b.box.classList.remove('hot');

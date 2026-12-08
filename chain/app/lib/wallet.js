@@ -93,6 +93,16 @@ export async function switchChain(chainId) {
   if (now !== Number(chainId)) throw new Error(`The wallet is on chain ${now}, not ${chainId}.`);
 }
 
+/**
+ * eth_call through the wallet's own node, on `chainId` (switching the wallet there if needed). Used to simulate
+ * calldata that carries a signature: the app's configured RPC is a public endpoint that also supplies the nonce
+ * the signature was made for, so it must neither receive the signature nor be the only check that it is current.
+ */
+export async function walletCall(chainId, tx) {
+  if ((await walletChainId()) !== Number(chainId)) await switchChain(chainId);
+  return provider().request({ method: 'eth_call', params: [tx, 'latest'] });
+}
+
 /** Make sure the wallet is on `chainId`, then send. Returns the tx hash. */
 export async function sendTransaction(chainId, { from, to, data, value, gas }) {
   if ((await walletChainId()) !== Number(chainId)) await switchChain(chainId);

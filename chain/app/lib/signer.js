@@ -124,6 +124,18 @@ export function checkSignable(kit, leaf, digestHex, kind, highestOnchainUsed = -
   if (leaf <= highest) {
     throw new LeafReuseError(`Leaf ${leaf} is at or below the highest leaf the vault has used (${highest}). Refusing.`);
   }
+  // The last leaf is never signed while another signature of this kit is still out there unlanded: if that one
+  // lands first it takes the nonce, the last-leaf signature can never verify, and with every other leaf used the
+  // key is dead (the vault locked for good). Land or re-send the earlier action first.
+  if (leaf === LAST_LEAF) {
+    const want = normHex(digestHex);
+    const open = kit.revealed.filter((l) => l > highest && l !== LAST_LEAF && normHex(kit.revealedDigests[l] ?? '') !== want);
+    if (open.length) {
+      throw new LeafExhaustedError(`Leaf ${Math.max(...open)} signed an action that has not landed yet. If it lands after this, `
+        + 'the last leaf would be wasted and the key could not sign again. Wait for that transaction to confirm, or send '
+        + 'the same action again so it lands, then use the last leaf.');
+    }
+  }
   if (kit.revealed.includes(leaf)) {
     const stored = kit.revealedDigests[leaf];
     if (!stored || normHex(stored) !== normHex(digestHex)) {

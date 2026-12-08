@@ -1,7 +1,7 @@
 // Deposit (address + copy + optional send from wallet) and Withdraw (ETH or ERC-20).
 import { parseUnits, formatUnits, checkRecipient, parseAddress, isZeroAddress, sameAddress, formatTokenAmount } from '../lib/units.js';
 import { tokenInfo, getBalance } from '../lib/vault.js';
-import { state, h, chain, rpcUrl, cs, errText, stepBox, sendAndWait, runAction, LOW_LEAVES } from './core.js';
+import { state, h, chain, rpcUrl, cs, errText, stepBox, sendAndWait, runAction, LOW_LEAVES, confirmDecimals } from './core.js';
 import { isV2, runActionV2 } from './core-v2.js';
 
 export function renderDeposit(root, ctx) {
@@ -124,10 +124,11 @@ export function renderWithdraw(root, ctx) {
       if (amount === 0n) throw new Error('Amount must be more than zero.');
       if (amount > a.balance) throw new Error(`The vault holds only ${formatUnits(a.balance, a.decimals)} ${a.symbol}.`);
       if (isToken() && sameAddress(recipient, a.address)) throw new Error('Refusing to send tokens to the token contract itself.');
+      if (isToken()) { f.status('info', 'Checking the token through your wallet…'); await confirmDecimals(a.address, a.decimals); f.status(null); }
       flowEl.replaceChildren();
       for (const el of f.body.querySelectorAll('input,button')) el.disabled = true;
       const rows = [
-        ['Send', `${formatUnits(amount, a.decimals)} ${a.symbol}`],
+        ['Send', isToken() ? `${formatUnits(amount, a.decimals)} ${a.symbol} (${amount} base units, ${a.decimals} decimals)` : `${formatUnits(amount, a.decimals)} ${a.symbol}`],
         ['To', recipient],
         ...(isToken() ? [['Token contract', a.address]] : []),
       ];
