@@ -187,8 +187,9 @@ function renderHeader() {
 
 function setupHeader() {
   const sel = $('chain');
-  // testnets first, then mainnets, local anvil last (numeric keys would otherwise sort 4663 and 31337 first)
-  const rank = ([id, c]) => (id === '31337' ? 2 : c.mainnet ? 1 : 0);
+  // testnets first, then Robinhood Chain, the other mainnets, local anvil last (numeric keys would otherwise sort
+  // the mainnet IDs and 31337 first)
+  const rank = ([id, c]) => (id === '31337' ? 3 : id === '4663' ? 1 : c.mainnet ? 2 : 0);
   for (const [id, c] of Object.entries(CHAINS).sort((a, b) => rank(a) - rank(b))) {
     sel.append(h('option', { value: id, text: `${c.name}${c.factory ? '' : ' (not deployed yet)'}` }));
   }

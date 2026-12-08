@@ -265,7 +265,7 @@ export function checkRoleTx(roles, { vault, role, from, token, to, amount, fmt =
   if (role === 'daily') {
     const t = roles.daily.tokens.find((x) => x.token === tok);
     if (!t) {
-      throw new RoleTxError('NoLimit', `The daily key has no limit for ${isZero(tok) ? 'ETH' : `token ${tok}`}: it can only spend the tokens the main key listed.`);
+      throw new RoleTxError('NoLimit', `The daily key has no limit for ${isZero(tok) ? 'the native coin' : `token ${tok}`}: it can only spend the tokens the main key listed.`);
     }
     checkLimit(t.remaining, amount, t.limit, t.spent, roles, 'the daily key', fmt);
     return { role, from: wallet, token: tok, to: recipient, amount, calldata: encodeDailySpend({ token: tok, to: recipient, amount }), remaining: t.remaining, remainingAfter: t.remaining - amount };
@@ -280,7 +280,7 @@ export function checkRoleTx(roles, { vault, role, from, token, to, amount, fmt =
       + 'Ask the main key to renew the agent.');
   }
   if (tok !== policy.token) {
-    throw new RoleTxError('WrongToken', `This agent may only spend ${isZero(policy.token) ? 'ETH' : `token ${policy.token}`}.`);
+    throw new RoleTxError('WrongToken', `This agent may only spend ${isZero(policy.token) ? 'the native coin' : `token ${policy.token}`}.`);
   }
   if (!policy.recipients.includes(recipient)) {
     throw new RoleTxError('RecipientNotAllowed', `${recipient} is not on this agent's recipient list. The main key sets the list.`);

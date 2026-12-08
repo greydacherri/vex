@@ -7,6 +7,36 @@ export const PROOF = {
       "deployed": false
     },
     {
+      "chainId": 1,
+      "name": "Ethereum (mainnet, not audited)",
+      "deployed": false
+    },
+    {
+      "chainId": 8453,
+      "name": "Base (mainnet, not audited)",
+      "deployed": false
+    },
+    {
+      "chainId": 42161,
+      "name": "Arbitrum One (mainnet, not audited)",
+      "deployed": false
+    },
+    {
+      "chainId": 10,
+      "name": "Optimism (mainnet, not audited)",
+      "deployed": false
+    },
+    {
+      "chainId": 56,
+      "name": "BNB Chain (mainnet, not audited)",
+      "deployed": false
+    },
+    {
+      "chainId": 137,
+      "name": "Polygon (mainnet, not audited)",
+      "deployed": false
+    },
+    {
       "chainId": 46630,
       "name": "Robinhood Chain Testnet",
       "deployed": true,

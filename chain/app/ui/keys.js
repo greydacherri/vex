@@ -101,10 +101,10 @@ export function parseTokens(text, vault) {
 
 export function renderMigrate(root, ctx) {
   root.append(h('h2', { text: 'Migrate' }),
-    h('p', { class: 'lead', text: 'Move all ETH and the listed tokens to a brand-new vault with fresh keys. Uses one leaf of the current key.' }));
+    h('p', { class: 'lead', text: `Move all ${chain().currency} and the listed tokens to a brand-new vault with fresh keys. Uses one leaf of the current key.` }));
   if (refuseIfRetired(root)) return;
   const old = state.session;
-  const s0 = stepBox('TOKENS', 'Tokens to move', 'ERC-20 contract addresses, one per line. ETH always moves. Tokens not listed stay behind.');
+  const s0 = stepBox('TOKENS', 'Tokens to move', `ERC-20 contract addresses, one per line. ${chain().currency} always moves. Tokens not listed stay behind.`);
   const ta = h('textarea', { class: 'mono-in', placeholder: '0x…', spellcheck: 'false', rows: 3 });
   const next = h('button', { class: 'pill', type: 'button', text: 'Continue' });
   s0.body.append(ta, h('div', { class: 'btns' }, next));

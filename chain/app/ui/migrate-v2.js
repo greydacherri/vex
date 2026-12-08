@@ -10,7 +10,7 @@ import { newV2Vault, deployV2 } from './create-v2.js';
 import { parseTokens } from './keys.js';
 
 export function renderMigrateV2(root, ctx) {
-  root.append(h('h2', { text: 'Migrate' }), h('p', { class: 'lead', text: 'Move all ETH and the listed tokens to a brand-new V2 vault with fresh main and recovery keys. One main-key action.' }));
+  root.append(h('h2', { text: 'Migrate' }), h('p', { class: 'lead', text: `Move all ${chain().currency} and the listed tokens to a brand-new V2 vault with fresh main and recovery keys. One main-key action.` }));
   const old = state.session;
   if (old.retired) { root.append(h('div', { class: 'note bad', text: old.retired })); return; }
   (async () => {
@@ -21,7 +21,7 @@ export function renderMigrateV2(root, ctx) {
         h('a', { href: '#cancel', text: 'Cancel recovery' }), '.'));
       return;
     }
-    const s0 = stepBox('TOKENS', 'Tokens to move', 'ERC-20 contract addresses, one per line. ETH always moves. Tokens not listed stay behind.');
+    const s0 = stepBox('TOKENS', 'Tokens to move', `ERC-20 contract addresses, one per line. ${chain().currency} always moves. Tokens not listed stay behind.`);
     const ta = h('textarea', { class: 'mono-in', placeholder: '0x…', spellcheck: 'false', rows: 3 });
     const next = h('button', { class: 'pill', type: 'button', text: 'Continue' });
     s0.body.append(ta, h('div', { class: 'btns' }, next));

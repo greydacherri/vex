@@ -14,6 +14,73 @@ export const CHAINS = {
     factoryV2: null,
     mlDsaVerifier: null,
   },
+  // Other mainnets: the same contracts, deployed by the owner (chain/script/README.md). Real funds, not audited.
+  1: {
+    name: 'Ethereum',
+    rpc: 'https://ethereum-rpc.publicnode.com',
+    explorer: 'https://etherscan.io',
+    currency: 'ETH',
+    mainnet: true,
+    factory: null, // not deployed yet
+    verifier: null,
+    factoryV2: null,
+    mlDsaVerifier: null,
+  },
+  8453: {
+    name: 'Base',
+    rpc: 'https://mainnet.base.org',
+    explorer: 'https://basescan.org',
+    currency: 'ETH',
+    mainnet: true,
+    factory: null, // not deployed yet
+    verifier: null,
+    factoryV2: null,
+    mlDsaVerifier: null,
+  },
+  42161: {
+    name: 'Arbitrum One',
+    rpc: 'https://arb1.arbitrum.io/rpc',
+    explorer: 'https://arbiscan.io',
+    currency: 'ETH',
+    mainnet: true,
+    factory: null, // not deployed yet
+    verifier: null,
+    factoryV2: null,
+    mlDsaVerifier: null,
+  },
+  10: {
+    name: 'Optimism',
+    rpc: 'https://mainnet.optimism.io',
+    explorer: 'https://optimistic.etherscan.io',
+    currency: 'ETH',
+    mainnet: true,
+    factory: null, // not deployed yet
+    verifier: null,
+    factoryV2: null,
+    mlDsaVerifier: null,
+  },
+  56: {
+    name: 'BNB Chain',
+    rpc: 'https://bsc-dataseed.bnbchain.org',
+    explorer: 'https://bscscan.com',
+    currency: 'BNB',
+    mainnet: true,
+    factory: null, // not deployed yet
+    verifier: null,
+    factoryV2: null,
+    mlDsaVerifier: null,
+  },
+  137: {
+    name: 'Polygon',
+    rpc: 'https://polygon-bor-rpc.publicnode.com',
+    explorer: 'https://polygonscan.com',
+    currency: 'POL',
+    mainnet: true,
+    factory: null, // not deployed yet
+    verifier: null,
+    factoryV2: null,
+    mlDsaVerifier: null,
+  },
   46630: {
     name: 'Robinhood Chain Testnet',
     rpc: 'https://rpc.testnet.chain.robinhood.com',

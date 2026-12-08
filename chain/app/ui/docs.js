@@ -9,7 +9,7 @@ const row = (k, v) => [h('dt', { text: k }), h('dd', { class: 'mono', text: v })
 
 export function renderDocs(root) {
   root.append(h('h2', { text: 'Docs' }),
-    h('p', { class: 'lead', text: 'A vault whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree, w=16, height 10, keccak256, 1024 one-time leaves), designed to resist quantum attacks on ECDSA. It releases ETH and ERC-20 tokens only against such a signature. No admin, owner, proxy or upgrade function; the verifier is fixed at creation.' }));
+    h('p', { class: 'lead', text: 'A vault whose spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree, w=16, height 10, keccak256, 1024 one-time leaves), designed to resist quantum attacks on ECDSA. It releases the native coin (ETH, BNB or POL) and ERC-20 tokens only against such a signature. No admin, owner, proxy or upgrade function; the verifier is fixed at creation.' }));
 
   const dep = stepBox('DEPLOYMENTS', 'Contracts and code hashes', 'Code hash is keccak256 of the deployed runtime code. Compare it with what you see on a block explorer.');
   for (const n of PROOF.networks) {
