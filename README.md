@@ -39,7 +39,14 @@ Built from commit `79de203`.
 
 **Ethereum (mainnet, not audited)** (chain ID 1)
 
-Not deployed yet. Addresses and code hashes will appear here from `chain/deployments/1.json` after the owner deploys (steps in `chain/script/README.md`).
+| Contract | Address | Code hash (keccak256 of runtime code) |
+|---|---|---|
+| VexFactory | `0xD481D5cFA40F1A37810E4353E5dA34303Dfffba0` | `0x212bbcc847bce7a82878f1ab15e738762d5922420a41b509831f163fcaf2d90a` |
+| WotsMerkleVerifier | `0x6493156bdE8CDEF7aBA7b282528E443f8ad7c036` | `0x1e60548adca25c1ec58107906677743201ac89c27ce0d693d1f71213ac950809` |
+| VexFactoryV2 | `0x53c97346346afBFD70df05826843d2fdB3e60dDc` | `0x40b68eae0bf90c228228141706b28df326c49e06608d49598f190a5059678e2e` |
+| MlDsa65Verifier | `0x1Cebe732cDD9349A269ed90F22E0e03Fc6D79AdF` | `0x980fa8833a1b4c59b017f1a4be47601d8a0bf26a09fa398356f0ec9374f9ff03` |
+
+Built from commit `9012ff5`.
 
 **Base (mainnet, not audited)** (chain ID 8453)
 

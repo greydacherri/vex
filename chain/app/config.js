@@ -21,10 +21,10 @@ export const CHAINS = {
     explorer: 'https://etherscan.io',
     currency: 'ETH',
     mainnet: true,
-    factory: null, // not deployed yet
-    verifier: null,
-    factoryV2: null,
-    mlDsaVerifier: null,
+    factory: '0xD481D5cFA40F1A37810E4353E5dA34303Dfffba0', // deployments/1.json (same addresses on every mainnet)
+    verifier: '0x6493156bdE8CDEF7aBA7b282528E443f8ad7c036',
+    factoryV2: '0x53c97346346afBFD70df05826843d2fdB3e60dDc',
+    mlDsaVerifier: '0x1Cebe732cDD9349A269ed90F22E0e03Fc6D79AdF',
   },
   8453: {
     name: 'Base',
