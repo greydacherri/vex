@@ -67,3 +67,11 @@
 @media (max-width:720px){
   .nav-app{display:none}
 }
+
+/* footer: one line, brand left and the note right */
+.foot.foot-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 32px;padding-top:28px;padding-bottom:32px}
+.foot-line{margin:0!important;font-size:14px;color:var(--soft);text-align:right}
+.foot-line a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+.foot-line a:hover,.foot-line a:focus-visible{color:var(--red)}
+@media (max-width:640px){.foot-line{text-align:left}}
+.foot.foot-bar .brand{color:var(--ink)}
