@@ -185,3 +185,11 @@ input[type=radio], input[type=checkbox] { accent-color: var(--red); }
 /* logo next to the wordmark */
 .brand { align-items: center; }
 .brand .logo { display: block; flex: none; height: 26px; width: auto; }
+
+/* dark top bar so the light logo shows */
+.top { background: #151412; color: #f2eee5; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.top-in { border-bottom-color: #151412; }
+.top .brand, .top .brand:hover { color: #f2eee5; }
+.top .mono-l { color: rgba(242, 238, 229, .7); }
+.top .pill.ghost { color: #f2eee5; border-color: rgba(242, 238, 229, .55); background: transparent; }
+.top .pill.ghost:hover { background: #f2eee5; color: #151412; }

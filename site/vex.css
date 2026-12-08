@@ -74,7 +74,7 @@
 .foot-line a{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .foot-line a:hover,.foot-line a:focus-visible{color:var(--red)}
 @media (max-width:640px){.foot-line{text-align:left}}
-.foot.foot-bar .brand{color:var(--ink)}
+.foot.foot-bar .brand{color:#f2eee5}
 
 /* nav: X and GitHub next to the app button */
 .nav-r{display:flex;align-items:center;gap:10px;margin-left:auto}
@@ -98,3 +98,16 @@
 .brand{display:inline-flex;align-items:center;gap:10px}
 .brand .logo{display:block;flex:none;height:28px;width:auto}
 .brand.small .logo{height:24px}
+
+/* dark top bar so the light logo shows; full-bleed behind the centred nav */
+.nav{background:#151412;color:#f2eee5;border-bottom-color:#151412;box-shadow:0 0 0 100vmax #151412;clip-path:inset(0 -100vmax);-webkit-backdrop-filter:none;backdrop-filter:none}
+.nav .brand,.nav .links a{color:#f2eee5}
+.nav .links a:hover,.nav .links a.on{border-bottom-color:var(--red)}
+.nav .soc{border-color:rgba(242,238,229,.45);color:#f2eee5}
+.nav .soc:hover,.nav .soc:focus-visible{background:#f2eee5;color:#151412}
+.nav .chip.ink{background:#f2eee5;color:#151412;border-color:#f2eee5}
+.nav .chip.ink:hover{background:var(--red);border-color:var(--red);color:#f2eee5}
+.foot.foot-bar{background:#151412;color:#f2eee5;border-top-color:#151412;box-shadow:0 0 0 100vmax #151412;clip-path:inset(0 -100vmax)}
+.foot-bar .brand{color:#f2eee5}
+.foot-bar .foot-line{color:rgba(242,238,229,.78)}
+.foot-bar .foot-line a{color:#f2eee5}
