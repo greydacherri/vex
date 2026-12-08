@@ -23,33 +23,38 @@ and adds `mlDsaVerifier`, `factoryV2` and their code hashes.
 
 Never paste the key in chat and never commit it.
 
-# Mainnet deploy (owner steps, only after the gates below)
+# Mainnet deploy: Robinhood Chain (chain ID 4663, owner steps)
 
 The contracts have no admin, owner, proxy or upgrade path: a bug found after a mainnet deploy cannot be fixed
-in place, and funds in affected vaults can be lost for good. Do not deploy to a mainnet before all of these hold:
+in place, and funds in affected vaults can be lost for good.
 
-1. The testnet deploy above has been done on at least one testnet and every flow has been tried there with
-   throwaway funds: create (V2 and stage 1), deposit, withdraw, rotate, migrate, recovery (propose, cancel,
-   finalize after 48 h), guardians, daily key, agents, sentinel freeze and unfreeze.
-2. An independent audit of `src/` (including the vendored ML-DSA verifier in `src/vendor/mldsa`) is finished and
-   its findings are fixed, and the deploy is built from the audited commit.
-3. The "testnet only" label (`LABEL` in `scripts/render-proof.mjs`), the warnings in the app and on the landing
-   page, and the "no mainnet claims" test in `app/test/proof.test.mjs` have been updated on purpose to say what
-   the audit does and does not cover.
+The owner decided on 2026-12-08 to deploy to Robinhood Chain mainnet **without an audit**. The app warns on that
+network that it uses real funds and the contracts are not audited, and the docs name it only as
+"Robinhood Chain (mainnet, not audited)" (`NETWORKS` in `scripts/render-proof.mjs`, checked by
+`app/test/proof.test.mjs`). An independent audit of `src/` (including the vendored ML-DSA verifier in
+`src/vendor/mldsa`) is still advised; keep the "not audited" label until one is finished and its findings are fixed.
 
-Deploy, same as the testnet steps but with a new wallet funded with real ETH and the mainnet RPC:
+Before deploying:
 
-- Base (chain ID 8453): `forge script script/Deploy.s.sol --rpc-url $RPC_8453 --broadcast --slow`
-- Run `node chain/scripts/check-deployment.mjs $RPC_8453` and do not go on if it fails.
+1. The testnet deploy above has been done and every flow has been tried there with throwaway funds: create
+   (V2 and stage 1), deposit, withdraw, rotate, migrate, recovery (propose, cancel, finalize after 48 h),
+   guardians, daily key, agents, sentinel freeze and unfreeze.
+2. The working tree is clean and `forge test` and `node --test chain/app/test/` pass on the commit you deploy.
 
-A dry run (`forge script script/Deploy.s.sol --rpc-url $RPC_8453`, without `--broadcast`) on 2026-12-07 used
-17,186,745 gas for the whole deploy, about 0.00036 ETH at the Base gas price that day. Gas prices change; run the
-dry run again before deploying. A dry run also writes `deployments/8453.json`: delete it afterwards.
+Deploy, same as the testnet steps (clean build, `.env` loaded, `DEPLOY_COMMIT` set) but with a new wallet funded
+with real ETH on Robinhood Chain and `RPC_4663` from `.env.example`:
 
-Then wire the network into the app:
+1. Dry run first (no `--broadcast`): `forge script script/Deploy.s.sol --rpc-url $RPC_4663`. It prints the gas
+   for the whole deploy (about 17.2M gas on other EVM chains); fund the wallet for that at the current gas price
+   with some margin. A dry run also writes `deployments/4663.json`: **delete it afterwards**, or the docs and
+   tests treat the network as deployed.
+2. `forge script script/Deploy.s.sol --rpc-url $RPC_4663 --broadcast --slow`
+3. `node chain/scripts/check-deployment.mjs $RPC_4663` (from the repo root). Do not go on if it fails.
 
-1. Add an entry for the chain ID to `CHAINS` in `app/config.js` with the four addresses from
-   `deployments/<chainId>.json`, and an RPC that is not already in `SCAN_RPCS`.
-2. Add that RPC to the CSP `connect-src` in `app/index.html`.
-3. Add the network to `NETWORKS` in `scripts/render-proof.mjs`, run `node chain/scripts/render-proof.mjs`,
-   and run `node --test chain/app/test/` until it passes.
+Then fill the addresses into the app (the network entry, its RPC and the CSP are already in place):
+
+1. Copy `factory`, `verifier`, `factoryV2` and `mlDsaVerifier` from `deployments/4663.json` into the `4663`
+   entry of `CHAINS` in `app/config.js` (they are `null` until then).
+2. Run `node chain/scripts/render-proof.mjs` (refreshes both READMEs and the app's Docs tab), then
+   `node --test chain/app/test/` until it passes.
+3. Commit `deployments/4663.json`, `app/config.js` and the rendered files together.

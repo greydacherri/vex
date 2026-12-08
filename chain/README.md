@@ -4,7 +4,7 @@ A vault for EVM testnets whose spending key uses hash-based one-time signatures 
 
 Stage 2 adds a second vault, **V2**, whose main key is **ML-DSA-65** (FIPS 204), with a hash-based recovery key and two-of-three guardians as ways back in (see "V2 in plain words" below). Stage 3 adds three optional limited roles to V2 (a daily key, agent keys and a sentinel; see "Stage 3 roles in plain words" below). Stage 1 is unchanged.
 
-Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532).
+Target networks: Robinhood Chain Testnet (46630) and Base Sepolia (84532), and Robinhood Chain (mainnet, not audited) (4663), listed but not deployed yet.
 
 ## Layout
 
@@ -50,7 +50,7 @@ Pass the key through the environment only; never write it to a file.
 node chain/app/serve.mjs
 ```
 
-Then open the printed local address. The page sets a strict content security policy: scripts are local files only, and requests may go only to the configured testnet RPCs (Robinhood Chain Testnet, Base Sepolia, local anvil), the read-only mainnet RPCs and mempool.space used by the Scan tab, which only reads whether an address has exposed its public key.
+Then open the printed local address. The page sets a strict content security policy: scripts are local files only, and requests may go only to the configured network RPCs (Robinhood Chain Testnet, Base Sepolia, Robinhood Chain (mainnet, not audited), local anvil), the read-only mainnet RPCs and mempool.space used by the Scan tab, which only reads whether an address has exposed its public key.
 
 ## V2 in plain words
 
