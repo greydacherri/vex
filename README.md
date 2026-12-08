@@ -5,7 +5,7 @@ An on-chain vault for EVM testnets that you control with post-quantum signatures
 - Stage 1 vault (`Vex`): the spending key uses hash-based one-time signatures (WOTS+ in a Merkle tree), designed to resist quantum attacks on ECDSA.
 - V2 vault (`VexV2`): the main key is ML-DSA-65 (FIPS 204), designed to resist quantum attacks (not a guarantee), with a hash-based recovery key and guardians that are ordinary wallets. Any key change by recovery or guardians waits 48 hours and the main key can cancel it. The ML-DSA verifier is vendored third-party code and is unaudited.
 - Stage 3 adds optional limited roles to `VexV2`: a daily key, agent keys and a freeze-only sentinel, all ordinary (not post-quantum) wallets that the main key can revoke. The daily key and agents are capped by per-token daily limits; the sentinel can only freeze. An agent spends ETH or an ERC-20 to its own recipient list; an agent re-set to another token uses the limit set in that call; spends are counted per token per day. A key change by recovery or `RotateMain` does not change the daily key, agents, sentinel or freeze; the new main key should review them first.
-- Keys are made and used in your browser and saved as encrypted kit files on your device. There is no server, no analytics, no token, no presale and nothing to buy.
+- Keys are made and used in your browser and saved as encrypted kit files on your device. There is no server and no analytics.
 
 The offline seed-backup page is a separate project.
 
