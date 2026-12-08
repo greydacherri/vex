@@ -22,3 +22,4 @@ docs/superpowers/
 
 # logo files for token metadata and listings
 !/assets/*.png
+!/assets/*.jpg
