@@ -131,3 +131,10 @@
 @media (max-width:980px){.ca-slot{justify-self:start}}
 @media (max-height:820px) and (min-width:981px){.hero{padding-top:22px;row-gap:14px}.hero h1{font-size:78px}.hero .lede{margin-top:16px}.hero .cta{margin-top:22px}}
 @media (max-height:820px) and (min-width:981px){.orb canvas{height:calc(100vh - 250px);min-height:420px}}
+
+/* CA slot: pulsing yellow dot and a shine across "coming soon" */
+.ca-slot-dot{width:8px;height:8px;border-radius:50%;background:#f5b700;opacity:1;box-shadow:0 0 0 0 rgba(245,183,0,.6);animation:ca-pulse 1.8s ease-out infinite}
+@keyframes ca-pulse{0%{box-shadow:0 0 0 0 rgba(245,183,0,.6)}70%{box-shadow:0 0 0 9px rgba(245,183,0,0)}100%{box-shadow:0 0 0 0 rgba(245,183,0,0)}}
+.ca-slot-v{background:linear-gradient(100deg,var(--ink) 0%,var(--ink) 40%,#f5b700 50%,var(--ink) 60%,var(--ink) 100%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:ca-shine 2.6s linear infinite}
+@keyframes ca-shine{0%{background-position:100% 0}100%{background-position:-50% 0}}
+@media (prefers-reduced-motion:reduce){.ca-slot-dot,.ca-slot-v{animation:none}.ca-slot-v{color:var(--ink);background:none}}
